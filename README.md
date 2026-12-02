@@ -1,6 +1,9 @@
 # Canonical documents
 
-`doc@1` stores a heterogeneous value in one byte string. A `doc.Doc` is an opaque, shareable owner with a derived `via Bytes` codec. A consumer can derive a codec for a record that contains it. Canonical byte equality gives value identity, including the distinction between integer and floating-point values and between the two floating-point zeroes.
+Install this package with `hirsel add github:hirsel-lang/doc`.
+Hirsel 0.4.4 or later supplies `std@1` and `store@1`.
+
+`hirsel.ai/doc@1` stores a heterogeneous value in one byte string. A `doc.Doc` is an opaque, shareable owner with a derived `via Bytes` codec. A consumer can derive a codec for a record that contains it. Canonical byte equality gives value identity, including the distinction between integer and floating-point values and between the two floating-point zeroes.
 
 ## Wire version 1
 
