@@ -19,8 +19,8 @@ fn patch_case(input: String, actions: String, expected: Option[String]) -> bool 
             std.json.push_json(mut raw, edited)
             let reference = result.unwrap(doc.from_json(raw, Interop, doc.limits()))
             let target = result.unwrap(doc.from_json(text, Interop, doc.limits()))
-            return doc.equivalent(doc.root(patched), doc.root(target)) && doc.equivalent(doc.root(
-                patched), doc.root(reference))
+            return doc.equivalent(doc.root(patched), doc.root(target)) && doc.equivalent(
+                doc.root(patched), doc.root(reference))
         }
         if let Error(_) = actual {
             if let Error(_) = oracle {
@@ -57,8 +57,8 @@ fn d13_patch_tests_0() -> Result[(), ()] {
         "{\"foo\":{\"bar\":2,\"foo\":1}}")) {
         fail("patch-tests case 4")
     }
-    if !patch_case("{\"foo\":null}", "[{\"op\":\"add\",\"path\":\"/foo\",\"value\":1}]", Some(
-        "{\"foo\":1}")) {
+    if !patch_case("{\"foo\":null}", "[{\"op\":\"add\",\"path\":\"/foo\",\"value\":1}]",
+        Some("{\"foo\":1}")) {
         fail("patch-tests case 5")
     }
     if !patch_case("[]", "[{\"op\":\"add\",\"path\":\"/0\",\"value\":\"foo\"}]", Some(
@@ -68,15 +68,15 @@ fn d13_patch_tests_0() -> Result[(), ()] {
     if !patch_case("[\"foo\"]", "[]", Some("[\"foo\"]")) {
         fail("patch-tests case 7")
     }
-    if !patch_case("{}", "[{\"op\":\"add\",\"path\":\"/foo\",\"value\":\"1\"}]", Some(
-        "{\"foo\":\"1\"}")) {
+    if !patch_case("{}", "[{\"op\":\"add\",\"path\":\"/foo\",\"value\":\"1\"}]",
+        Some("{\"foo\":\"1\"}")) {
         fail("patch-tests case 8")
     }
     if !patch_case("{}", "[{\"op\":\"add\",\"path\":\"/foo\",\"value\":1}]", Some("{\"foo\":1}")) {
         fail("patch-tests case 9")
     }
-    if !patch_case("\"foo\"", "[{\"op\":\"replace\",\"path\":\"\",\"value\":\"bar\"}]", Some(
-        "\"bar\"")) {
+    if !patch_case("\"foo\"", "[{\"op\":\"replace\",\"path\":\"\",\"value\":\"bar\"}]",
+        Some("\"bar\"")) {
         fail("patch-tests case 10")
     }
     if !patch_case("{}", "[{\"op\":\"add\",\"path\":\"\",\"value\":[]}]", Some("[]")) {
@@ -96,17 +96,17 @@ fn d13_patch_tests_12() -> Result[(), ()] {
     if !patch_case("{}", "[{\"op\":\"add\",\"path\":\"/\",\"value\":1}]", Some("{\"\":1}")) {
         fail("patch-tests case 14")
     }
-    if !patch_case("{\"foo\":{}}", "[{\"op\":\"add\",\"path\":\"/foo/\",\"value\":1}]", Some(
-        "{\"foo\":{\"\":1}}")) {
+    if !patch_case("{\"foo\":{}}", "[{\"op\":\"add\",\"path\":\"/foo/\",\"value\":1}]",
+        Some("{\"foo\":{\"\":1}}")) {
         fail("patch-tests case 15")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":[1,2]}]", Some(
-        "{\"foo\":1,\"bar\":[1,2]}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":[1,2]}]",
+        Some("{\"foo\":1,\"bar\":[1,2]}")) {
         fail("patch-tests case 16")
     }
     if !patch_case("{\"foo\":1,\"baz\":[{\"qux\":\"hello\"}]}",
-        "[{\"op\":\"add\",\"path\":\"/baz/0/foo\",\"value\":\"world\"}]", Some(
-        "{\"foo\":1,\"baz\":[{\"qux\":\"hello\",\"foo\":\"world\"}]}")) {
+        "[{\"op\":\"add\",\"path\":\"/baz/0/foo\",\"value\":\"world\"}]",
+        Some("{\"foo\":1,\"baz\":[{\"qux\":\"hello\",\"foo\":\"world\"}]}")) {
         fail("patch-tests case 17")
     }
     if !patch_case("{\"bar\":[1,2]}", "[{\"op\":\"add\",\"path\":\"/bar/8\",\"value\":\"5\"}]",
@@ -117,20 +117,20 @@ fn d13_patch_tests_12() -> Result[(), ()] {
         None) {
         fail("patch-tests case 19")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":true}]", Some(
-        "{\"foo\":1,\"bar\":true}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":true}]",
+        Some("{\"foo\":1,\"bar\":true}")) {
         fail("patch-tests case 20")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":false}]", Some(
-        "{\"foo\":1,\"bar\":false}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":false}]",
+        Some("{\"foo\":1,\"bar\":false}")) {
         fail("patch-tests case 21")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":null}]", Some(
-        "{\"foo\":1,\"bar\":null}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/bar\",\"value\":null}]",
+        Some("{\"foo\":1,\"bar\":null}")) {
         fail("patch-tests case 22")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/0\",\"value\":\"bar\"}]", Some(
-        "{\"foo\":1,\"0\":\"bar\"}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"add\",\"path\":\"/0\",\"value\":\"bar\"}]",
+        Some("{\"foo\":1,\"0\":\"bar\"}")) {
         fail("patch-tests case 23")
     }
     Ok(())
@@ -138,8 +138,8 @@ fn d13_patch_tests_12() -> Result[(), ()] {
 
 @test
 fn d13_patch_tests_24() -> Result[(), ()] {
-    if !patch_case("[\"foo\"]", "[{\"op\":\"add\",\"path\":\"/1\",\"value\":\"bar\"}]", Some(
-        "[\"foo\",\"bar\"]")) {
+    if !patch_case("[\"foo\"]", "[{\"op\":\"add\",\"path\":\"/1\",\"value\":\"bar\"}]",
+        Some("[\"foo\",\"bar\"]")) {
         fail("patch-tests case 24")
     }
     if !patch_case("[\"foo\",\"sil\"]", "[{\"op\":\"add\",\"path\":\"/1\",\"value\":\"bar\"}]",
@@ -170,12 +170,12 @@ fn d13_patch_tests_24() -> Result[(), ()] {
         fail("patch-tests case 31")
     }
     if !patch_case("[\"foo\",\"sil\"]",
-        "[{\"op\":\"add\",\"path\":\"/1\",\"value\":[\"bar\",\"baz\"]}]", Some(
-        "[\"foo\",[\"bar\",\"baz\"],\"sil\"]")) {
+        "[{\"op\":\"add\",\"path\":\"/1\",\"value\":[\"bar\",\"baz\"]}]",
+        Some("[\"foo\",[\"bar\",\"baz\"],\"sil\"]")) {
         fail("patch-tests case 32")
     }
-    if !patch_case("{\"foo\":1,\"bar\":[1,2,3,4]}", "[{\"op\":\"remove\",\"path\":\"/bar\"}]", Some(
-        "{\"foo\":1}")) {
+    if !patch_case("{\"foo\":1,\"bar\":[1,2,3,4]}", "[{\"op\":\"remove\",\"path\":\"/bar\"}]",
+        Some("{\"foo\":1}")) {
         fail("patch-tests case 33")
     }
     if !patch_case("{\"foo\":1,\"baz\":[{\"qux\":\"hello\"}]}",
@@ -183,8 +183,8 @@ fn d13_patch_tests_24() -> Result[(), ()] {
         fail("patch-tests case 34")
     }
     if !patch_case("{\"foo\":1,\"baz\":[{\"qux\":\"hello\"}]}",
-        "[{\"op\":\"replace\",\"path\":\"/foo\",\"value\":[1,2,3,4]}]", Some(
-        "{\"foo\":[1,2,3,4],\"baz\":[{\"qux\":\"hello\"}]}")) {
+        "[{\"op\":\"replace\",\"path\":\"/foo\",\"value\":[1,2,3,4]}]",
+        Some("{\"foo\":[1,2,3,4],\"baz\":[{\"qux\":\"hello\"}]}")) {
         fail("patch-tests case 35")
     }
     Ok(())
@@ -193,37 +193,37 @@ fn d13_patch_tests_24() -> Result[(), ()] {
 @test
 fn d13_patch_tests_36() -> Result[(), ()] {
     if !patch_case("{\"foo\":[1,2,3,4],\"baz\":[{\"qux\":\"hello\"}]}",
-        "[{\"op\":\"replace\",\"path\":\"/baz/0/qux\",\"value\":\"world\"}]", Some(
-        "{\"foo\":[1,2,3,4],\"baz\":[{\"qux\":\"world\"}]}")) {
+        "[{\"op\":\"replace\",\"path\":\"/baz/0/qux\",\"value\":\"world\"}]",
+        Some("{\"foo\":[1,2,3,4],\"baz\":[{\"qux\":\"world\"}]}")) {
         fail("patch-tests case 36")
     }
-    if !patch_case("[\"foo\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":\"bar\"}]", Some(
-        "[\"bar\"]")) {
+    if !patch_case("[\"foo\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":\"bar\"}]",
+        Some("[\"bar\"]")) {
         fail("patch-tests case 37")
     }
     if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":0}]", Some("[0]")) {
         fail("patch-tests case 38")
     }
-    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":true}]", Some(
-        "[true]")) {
+    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":true}]",
+        Some("[true]")) {
         fail("patch-tests case 39")
     }
-    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":false}]", Some(
-        "[false]")) {
+    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":false}]",
+        Some("[false]")) {
         fail("patch-tests case 40")
     }
-    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":null}]", Some(
-        "[null]")) {
+    if !patch_case("[\"\"]", "[{\"op\":\"replace\",\"path\":\"/0\",\"value\":null}]",
+        Some("[null]")) {
         fail("patch-tests case 41")
     }
     if !patch_case("[\"foo\",\"sil\"]",
-        "[{\"op\":\"replace\",\"path\":\"/1\",\"value\":[\"bar\",\"baz\"]}]", Some(
-        "[\"foo\",[\"bar\",\"baz\"]]")) {
+        "[{\"op\":\"replace\",\"path\":\"/1\",\"value\":[\"bar\",\"baz\"]}]",
+        Some("[\"foo\",[\"bar\",\"baz\"]]")) {
         fail("patch-tests case 42")
     }
     if !patch_case("{\"foo\":\"bar\"}",
-        "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"baz\":\"qux\"}}]", Some(
-        "{\"baz\":\"qux\"}")) {
+        "[{\"op\":\"replace\",\"path\":\"\",\"value\":{\"baz\":\"qux\"}}]",
+        Some("{\"baz\":\"qux\"}")) {
         fail("patch-tests case 43")
     }
     if !patch_case("{\"bar\":\"baz\"}",
@@ -234,13 +234,13 @@ fn d13_patch_tests_36() -> Result[(), ()] {
         "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":1,\"spurious\":1}]", Some("{\"foo\":1}")) {
         fail("patch-tests case 45")
     }
-    if !patch_case("{\"foo\":null}", "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":null}]", Some(
-        "{\"foo\":null}")) {
+    if !patch_case("{\"foo\":null}", "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":null}]",
+        Some("{\"foo\":null}")) {
         fail("patch-tests case 46")
     }
     if !patch_case("{\"foo\":null}",
-        "[{\"op\":\"replace\",\"path\":\"/foo\",\"value\":\"truthy\"}]", Some(
-        "{\"foo\":\"truthy\"}")) {
+        "[{\"op\":\"replace\",\"path\":\"/foo\",\"value\":\"truthy\"}]",
+        Some("{\"foo\":\"truthy\"}")) {
         fail("patch-tests case 47")
     }
     Ok(())
@@ -264,26 +264,26 @@ fn d13_patch_tests_48() -> Result[(), ()] {
         fail("patch-tests case 51")
     }
     if !patch_case("{\"foo\":{\"foo\":1,\"bar\":2}}",
-        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":{\"bar\":2,\"foo\":1}}]", Some(
-        "{\"foo\":{\"foo\":1,\"bar\":2}}")) {
+        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":{\"bar\":2,\"foo\":1}}]",
+        Some("{\"foo\":{\"foo\":1,\"bar\":2}}")) {
         fail("patch-tests case 52")
     }
     if !patch_case("{\"foo\":[{\"foo\":1,\"bar\":2}]}",
-        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":[{\"bar\":2,\"foo\":1}]}]", Some(
-        "{\"foo\":[{\"foo\":1,\"bar\":2}]}")) {
+        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":[{\"bar\":2,\"foo\":1}]}]",
+        Some("{\"foo\":[{\"foo\":1,\"bar\":2}]}")) {
         fail("patch-tests case 53")
     }
     if !patch_case("{\"foo\":{\"bar\":[1,2,5,4]}}",
-        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":{\"bar\":[1,2,5,4]}}]", Some(
-        "{\"foo\":{\"bar\":[1,2,5,4]}}")) {
+        "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":{\"bar\":[1,2,5,4]}}]",
+        Some("{\"foo\":{\"bar\":[1,2,5,4]}}")) {
         fail("patch-tests case 54")
     }
     if !patch_case("{\"foo\":{\"bar\":[1,2,5,4]}}",
         "[{\"op\":\"test\",\"path\":\"/foo\",\"value\":[1,2]}]", None) {
         fail("patch-tests case 55")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"test\",\"path\":\"\",\"value\":{\"foo\":1}}]", Some(
-        "{\"foo\":1}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"test\",\"path\":\"\",\"value\":{\"foo\":1}}]",
+        Some("{\"foo\":1}")) {
         fail("patch-tests case 56")
     }
     if !patch_case("{\"\":1}", "[{\"op\":\"test\",\"path\":\"/\",\"value\":1}]", Some("{\"\":1}")) {
@@ -296,8 +296,8 @@ fn d13_patch_tests_48() -> Result[(), ()] {
         "{\"\":0,\" \":7,\"a/b\":1,\"c%d\":2,\"e^f\":3,\"foo\":[\"bar\",\"baz\"],\"g|h\":4,\"i\\\\j\":5,\"k\\\"l\":6,\"m~n\":8}")) {
         fail("patch-tests case 58")
     }
-    if !patch_case("{\"foo\":1}", "[{\"op\":\"move\",\"from\":\"/foo\",\"path\":\"/foo\"}]", Some(
-        "{\"foo\":1}")) {
+    if !patch_case("{\"foo\":1}", "[{\"op\":\"move\",\"from\":\"/foo\",\"path\":\"/foo\"}]",
+        Some("{\"foo\":1}")) {
         fail("patch-tests case 59")
     }
     Ok(())
@@ -306,18 +306,18 @@ fn d13_patch_tests_48() -> Result[(), ()] {
 @test
 fn d13_patch_tests_60() -> Result[(), ()] {
     if !patch_case("{\"foo\":1,\"baz\":[{\"qux\":\"hello\"}]}",
-        "[{\"op\":\"move\",\"from\":\"/foo\",\"path\":\"/bar\"}]", Some(
-        "{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1}")) {
+        "[{\"op\":\"move\",\"from\":\"/foo\",\"path\":\"/bar\"}]",
+        Some("{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1}")) {
         fail("patch-tests case 60")
     }
     if !patch_case("{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1}",
-        "[{\"op\":\"move\",\"from\":\"/baz/0/qux\",\"path\":\"/baz/1\"}]", Some(
-        "{\"baz\":[{},\"hello\"],\"bar\":1}")) {
+        "[{\"op\":\"move\",\"from\":\"/baz/0/qux\",\"path\":\"/baz/1\"}]",
+        Some("{\"baz\":[{},\"hello\"],\"bar\":1}")) {
         fail("patch-tests case 61")
     }
     if !patch_case("{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1}",
-        "[{\"op\":\"copy\",\"from\":\"/baz/0\",\"path\":\"/boo\"}]", Some(
-        "{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1,\"boo\":{\"qux\":\"hello\"}}")) {
+        "[{\"op\":\"copy\",\"from\":\"/baz/0\",\"path\":\"/boo\"}]",
+        Some("{\"baz\":[{\"qux\":\"hello\"}],\"bar\":1,\"boo\":{\"qux\":\"hello\"}}")) {
         fail("patch-tests case 62")
     }
     if !patch_case("{\"foo\":\"bar\"}",
@@ -325,13 +325,13 @@ fn d13_patch_tests_60() -> Result[(), ()] {
         fail("patch-tests case 63")
     }
     if !patch_case("[1,2]",
-        "[{\"op\":\"add\",\"path\":\"/-\",\"value\":{\"foo\":[\"bar\",\"baz\"]}}]", Some(
-        "[1,2,{\"foo\":[\"bar\",\"baz\"]}]")) {
+        "[{\"op\":\"add\",\"path\":\"/-\",\"value\":{\"foo\":[\"bar\",\"baz\"]}}]",
+        Some("[1,2,{\"foo\":[\"bar\",\"baz\"]}]")) {
         fail("patch-tests case 64")
     }
     if !patch_case("[1,2,[3,[4,5]]]",
-        "[{\"op\":\"add\",\"path\":\"/2/1/-\",\"value\":{\"foo\":[\"bar\",\"baz\"]}}]", Some(
-        "[1,2,[3,[4,5,{\"foo\":[\"bar\",\"baz\"]}]]]")) {
+        "[{\"op\":\"add\",\"path\":\"/2/1/-\",\"value\":{\"foo\":[\"bar\",\"baz\"]}}]",
+        Some("[1,2,[3,[4,5,{\"foo\":[\"bar\",\"baz\"]}]]]")) {
         fail("patch-tests case 65")
     }
     if !patch_case("{\"foo\":1,\"baz\":[{\"qux\":\"hello\"}]}",
@@ -462,8 +462,8 @@ fn d13_patch_spec_tests_0() -> Result[(), ()] {
         fail("patch-spec-tests case 1")
     }
     if !patch_case("{\"foo\":[\"bar\",\"baz\"]}",
-        "[{\"op\":\"add\",\"path\":\"/foo/1\",\"value\":\"qux\"}]", Some(
-        "{\"foo\":[\"bar\",\"qux\",\"baz\"]}")) {
+        "[{\"op\":\"add\",\"path\":\"/foo/1\",\"value\":\"qux\"}]",
+        Some("{\"foo\":[\"bar\",\"qux\",\"baz\"]}")) {
         fail("patch-spec-tests case 2")
     }
     if !patch_case("{\"baz\":\"qux\",\"foo\":\"bar\"}", "[{\"op\":\"remove\",\"path\":\"/baz\"}]",
@@ -475,18 +475,18 @@ fn d13_patch_spec_tests_0() -> Result[(), ()] {
         fail("patch-spec-tests case 4")
     }
     if !patch_case("{\"baz\":\"qux\",\"foo\":\"bar\"}",
-        "[{\"op\":\"replace\",\"path\":\"/baz\",\"value\":\"boo\"}]", Some(
-        "{\"baz\":\"boo\",\"foo\":\"bar\"}")) {
+        "[{\"op\":\"replace\",\"path\":\"/baz\",\"value\":\"boo\"}]",
+        Some("{\"baz\":\"boo\",\"foo\":\"bar\"}")) {
         fail("patch-spec-tests case 5")
     }
     if !patch_case("{\"foo\":{\"bar\":\"baz\",\"waldo\":\"fred\"},\"qux\":{\"corge\":\"grault\"}}",
-        "[{\"op\":\"move\",\"from\":\"/foo/waldo\",\"path\":\"/qux/thud\"}]", Some(
-        "{\"foo\":{\"bar\":\"baz\"},\"qux\":{\"corge\":\"grault\",\"thud\":\"fred\"}}")) {
+        "[{\"op\":\"move\",\"from\":\"/foo/waldo\",\"path\":\"/qux/thud\"}]",
+        Some("{\"foo\":{\"bar\":\"baz\"},\"qux\":{\"corge\":\"grault\",\"thud\":\"fred\"}}")) {
         fail("patch-spec-tests case 6")
     }
     if !patch_case("{\"foo\":[\"all\",\"grass\",\"cows\",\"eat\"]}",
-        "[{\"op\":\"move\",\"from\":\"/foo/1\",\"path\":\"/foo/3\"}]", Some(
-        "{\"foo\":[\"all\",\"cows\",\"eat\",\"grass\"]}")) {
+        "[{\"op\":\"move\",\"from\":\"/foo/1\",\"path\":\"/foo/3\"}]",
+        Some("{\"foo\":[\"all\",\"cows\",\"eat\",\"grass\"]}")) {
         fail("patch-spec-tests case 7")
     }
     if !patch_case("{\"baz\":\"qux\",\"foo\":[\"a\",2,\"c\"]}",
@@ -499,13 +499,13 @@ fn d13_patch_spec_tests_0() -> Result[(), ()] {
         fail("patch-spec-tests case 9")
     }
     if !patch_case("{\"foo\":\"bar\"}",
-        "[{\"op\":\"add\",\"path\":\"/child\",\"value\":{\"grandchild\":{}}}]", Some(
-        "{\"foo\":\"bar\",\"child\":{\"grandchild\":{}}}")) {
+        "[{\"op\":\"add\",\"path\":\"/child\",\"value\":{\"grandchild\":{}}}]",
+        Some("{\"foo\":\"bar\",\"child\":{\"grandchild\":{}}}")) {
         fail("patch-spec-tests case 10")
     }
     if !patch_case("{\"foo\":\"bar\"}",
-        "[{\"op\":\"add\",\"path\":\"/baz\",\"value\":\"qux\",\"xyz\":123}]", Some(
-        "{\"foo\":\"bar\",\"baz\":\"qux\"}")) {
+        "[{\"op\":\"add\",\"path\":\"/baz\",\"value\":\"qux\",\"xyz\":123}]",
+        Some("{\"foo\":\"bar\",\"baz\":\"qux\"}")) {
         fail("patch-spec-tests case 11")
     }
     Ok(())
@@ -530,8 +530,8 @@ fn d13_patch_spec_tests_12() -> Result[(), ()] {
         fail("patch-spec-tests case 15")
     }
     if !patch_case("{\"foo\":[\"bar\"]}",
-        "[{\"op\":\"add\",\"path\":\"/foo/-\",\"value\":[\"abc\",\"def\"]}]", Some(
-        "{\"foo\":[\"bar\",[\"abc\",\"def\"]]}")) {
+        "[{\"op\":\"add\",\"path\":\"/foo/-\",\"value\":[\"abc\",\"def\"]}]",
+        Some("{\"foo\":[\"bar\",[\"abc\",\"def\"]]}")) {
         fail("patch-spec-tests case 16")
     }
     Ok(())

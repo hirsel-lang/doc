@@ -128,8 +128,8 @@ fn check_dictionary(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
             return Error(Offset(slot))
         }
         check_text(raw, start, stop)?
-        if i > 0 && list.compare_bytes(list.slice(raw, previous, start), list.slice(raw, start,
-            stop)) != Less {
+        if i > 0 && list.compare_bytes(list.slice(raw, previous, start),
+            list.slice(raw, start, stop)) != Less {
             return Error(KeyOrder(start))
         }
         previous = start
@@ -306,7 +306,7 @@ type Frame {
 fn check_tree(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
     // Keep the first 512 bits inline even for larger dictionaries. Rounding the
     // remainder's allocation to a word still fits the ceil(count / 8) budget.
-    let mut local: Inline[u8, 64] =[0; 64]
+    let mut local: Inline[u8, 64] = [0; 64]
     let mut rest: Bytes = list.new()
     if d.count > 512 {
         let size = (d.count - 512 + 7) / 8
@@ -315,7 +315,7 @@ fn check_tree(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
     }
     let empty = Frame(id_slot: 0, end_slot: 0, children: 0, span: 0, width: 0, prev_end: 0,
         min_id: 0)
-    let mut frames: Inline[Frame, 128] =[empty; 128]
+    let mut frames: Inline[Frame, 128] = [empty; 128]
     let mut depth = 0u64
     let mut pos = d.root
     let mut limit = list.len(raw)

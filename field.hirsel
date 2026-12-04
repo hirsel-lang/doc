@@ -13,7 +13,7 @@ pub opaque type Field[T]: shareable + send {
     offset: u64
 }
 
-const ATOM_BYTES: Inline[u64, 13] =[0, 1, 4, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8]
+const ATOM_BYTES: Inline[u64, 13] = [0, 1, 4, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8]
 
 pub fn field[T](c: std.codec.Codec[T], name: String) -> Result[Field[T], FieldError] {
     let desc = std.codec.describe(c) ?=> |e| Schema(e)

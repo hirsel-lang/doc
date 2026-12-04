@@ -12,7 +12,7 @@ fn write_text(mut sink: Output, text: String) {
 }
 
 fn digits_out(mut sink: Output, n: u64) {
-    let mut digits: Inline[u8, 64] =[0; 64]
+    let mut digits: Inline[u8, 64] = [0; 64]
     let start = int.radix_digits(n, 10, mut digits)
     sink.size += 64 - start
     if !sink.counting {
@@ -23,7 +23,7 @@ fn digits_out(mut sink: Output, n: u64) {
 }
 
 fn padded(mut sink: Output, number: u64, width: u64) {
-    let mut digits: Inline[u8, 64] =[0; 64]
+    let mut digits: Inline[u8, 64] = [0; 64]
     let start = int.radix_digits(number, 10, mut digits)
     for _ in (64 - start) .. width {
         list.push(mut sink.data, b'0')

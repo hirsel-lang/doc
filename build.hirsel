@@ -49,9 +49,9 @@ pub opaque type Builder {
 }
 
 pub fn builder(l: Limits) -> Builder {
-    Builder(cap: Limits(max_bytes: std.order.min(l.max_bytes, MAX_BYTES), depth: std.order.min(
-        l.depth, MAX_DEPTH)), nodes: list.new(), least: 2, arena: list.new(), names: map.new(),
-        name_bytes: 0, frames: list.new(), pending: None, calls: 0, error: None)
+    Builder(cap: Limits(max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
+        depth: std.order.min(l.depth, MAX_DEPTH)), nodes: list.new(), least: 2, arena: list.new(),
+        names: map.new(), name_bytes: 0, frames: list.new(), pending: None, calls: 0, error: None)
 }
 
 fn active_call(mut b: Builder) -> bool {
@@ -128,8 +128,8 @@ fn add_node(mut b: Builder, tag: u8, size: u64) -> bool {
         list.push(mut b.nodes, BuildNode(link: 0, data: int.widen(tag)))
         return false
     }
-    list.push(mut b.nodes, BuildNode(link: SCALAR_SLOT + int.widen(tag), data: int.narrow(list.len(
-        b.arena))))
+    list.push(mut b.nodes,
+        BuildNode(link: SCALAR_SLOT + int.widen(tag), data: int.narrow(list.len(b.arena))))
     !bare_tag(tag)
 }
 

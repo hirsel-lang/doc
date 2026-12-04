@@ -122,7 +122,7 @@ type TermFrame {
 
 fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> bool {
     let empty = Container(count: 0, width: 0, ids: 0, ends: 0, children: 0)
-    let mut stack: Inline[TermFrame, 128] =[TermFrame(node: empty, next: 0, object: false,
+    let mut stack: Inline[TermFrame, 128] = [TermFrame(node: empty, next: 0, object: false,
         prefix: 0); 128]
     let mut depth = 0u64
     let mut path = string.new()

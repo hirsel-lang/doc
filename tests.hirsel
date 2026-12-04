@@ -51,14 +51,14 @@ fn invalid(raw: Bytes, expected: doc.Invalid) -> bool {
 fn d2_reject_noncanonical_images() -> Result[(), ()] {
     if invalid(b"\x20\x00\x00", Version(0)) && invalid(b"\x14\x00\x00", Reserved(0)) && invalid(
         b"\x11\x00\x00\x00", Width(0)) && invalid(b"\x10\x02\x01\x02ba\x00", KeyOrder(5)) &&
-        invalid(b"\x10\x02\x01\x02aa\x00", KeyOrder(5)) && invalid(b"\x10\x01\x01a\x00", KeyUnused(
-        2)) && invalid(b"\x10\x01\x01a\x14\x01\x01\x01\x00", KeyId(6)) && invalid(
+        invalid(b"\x10\x02\x01\x02aa\x00", KeyOrder(5)) && invalid(b"\x10\x01\x01a\x00",
+        KeyUnused(2)) && invalid(b"\x10\x01\x01a\x14\x01\x01\x01\x00", KeyId(6)) && invalid(
         b"\x10\x01\x01\xff\x00", Utf8(3)) && invalid(b"\x10\x00\x42\xc0\x80", Utf8(3)) && invalid(
-        b"\x10\x00\x11\x00\x00", Width(2)) && invalid(b"\x10\x00\x10\x02\x00\x02\x00\x00", Offset(
-        4)) && invalid(b"\x10\x00\x10\x01\x02\x00\x00", Trailing(6)) && invalid(
+        b"\x10\x00\x11\x00\x00", Width(2)) && invalid(b"\x10\x00\x10\x02\x00\x02\x00\x00",
+        Offset(4)) && invalid(b"\x10\x00\x10\x01\x02\x00\x00", Trailing(6)) && invalid(
         b"\x10\x02\x01\x02ab\x14\x02\x01\x00\x01\x02\x00\x00", KeyId(9)) && invalid(
-        b"\x10\x00\x10\x02\x01\x01\x00", Offset(5)) && invalid(b"\x10\x00\x10\x01\x02\x00", Offset(
-        4)) && invalid(b"\x10\x00\x03\x01\x00\x00\x00\x00\x00\xf8\x7f", Nan(3)) && invalid(
+        b"\x10\x00\x10\x02\x01\x01\x00", Offset(5)) && invalid(b"\x10\x00\x10\x01\x02\x00",
+        Offset(4)) && invalid(b"\x10\x00\x03\x01\x00\x00\x00\x00\x00\xf8\x7f", Nan(3)) && invalid(
         b"\x10\x00\x08\x00\x00\x00\x00\x00\x00\x00\x00", Narrower(2)) && invalid(
         b"\x10\x00\x05\x64\x00", Narrower(2)) && invalid(b"\x10\x00\x04\xff", Narrower(2)) &&
         invalid(b"\x10\x00\x0a\x01a", Narrower(2)) && invalid(b"\x10\x00\x00\x00", Trailing(3)) &&
@@ -106,16 +106,16 @@ fn d5_zero_byte_escaped_lookup() -> Result[(), ()] {
 
 @test
 fn d7_numeric_key_order() -> Result[(), ()] {
-    let rows: Inline[doc.Num, 23] =[doc.num_f64(float.from_bits64(0xfff0000000000000)), doc.num_f64(
-        -18446744073709551616.0), doc.num_i64(-9223372036854775808), doc.num_i64(-9007199254740993),
-        doc.num_i64(-9007199254740992), doc.num_i64(-9007199254740991), doc.num_f64(-1.5),
-        doc.num_f64(float.from_bits64(0x8000000000000001)), doc.num_i64(0), doc.num_f64(
-        float.from_bits64(1)), doc.num_f64(0.5), doc.num_i64(1), doc.num_i64(9007199254740991),
-        doc.num_u64(9007199254740992), doc.num_u64(9007199254740993), doc.num_i64(
-        9223372036854775807), doc.num_u64(9223372036854775808), doc.num_u64(18446744073709551615),
-        doc.num_f64(18446744073709551616.0), doc.num_f64(1e308), doc.num_f64(float.from_bits64(
-        0x7fefffffffffffff)), doc.num_f64(float.from_bits64(0x7ff0000000000000)), doc.num_f64(
-        float.from_bits64(0x7ff8000000000000))]
+    let rows: Inline[doc.Num, 23] = [doc.num_f64(float.from_bits64(0xfff0000000000000)),
+        doc.num_f64(-18446744073709551616.0), doc.num_i64(-9223372036854775808), doc.num_i64(
+        -9007199254740993), doc.num_i64(-9007199254740992), doc.num_i64(-9007199254740991),
+        doc.num_f64(-1.5), doc.num_f64(float.from_bits64(0x8000000000000001)), doc.num_i64(0),
+        doc.num_f64(float.from_bits64(1)), doc.num_f64(0.5), doc.num_i64(1), doc.num_i64(
+        9007199254740991), doc.num_u64(9007199254740992), doc.num_u64(9007199254740993),
+        doc.num_i64(9223372036854775807), doc.num_u64(9223372036854775808), doc.num_u64(
+        18446744073709551615), doc.num_f64(18446744073709551616.0), doc.num_f64(1e308), doc.num_f64(
+        float.from_bits64(0x7fefffffffffffff)), doc.num_f64(float.from_bits64(0x7ff0000000000000)),
+        doc.num_f64(float.from_bits64(0x7ff8000000000000))]
     let codec: std.codec.Key[doc.Num] = std.codec.key_of()
     for i in 0u64 .. 23 {
         let mut x: Bytes = list.new()
@@ -164,7 +164,7 @@ fn fixture_builder(reverse: bool) -> doc.Builder {
 @test
 fn d1_member_permutation_wire() -> Result[(), ()] {
     let wanted = b"\x10\x02\x01\x02ab\x14\x02\x00\x01\x01\x04\xa1\x42hi"
-    for reverse in[true, false] {
+    for reverse in [true, false] {
         let d = result.unwrap(doc.finish(fixture_builder(reverse)))
         if doc.canonical(d) != wanted {
             return Error(())
@@ -259,8 +259,8 @@ fn d10_open_current_payload() -> Result[(), ()] {
 
 @test
 fn d9_encoded_term_budgets() -> Result[(), ()] {
-    let d = result.unwrap(doc.from_json("{\"*\":\"\\u0000\\u0000\\u0000\\u0000\"}", Interop,
-        doc.limits()))
+    let d = result.unwrap(
+        doc.from_json("{\"*\":\"\\u0000\\u0000\\u0000\\u0000\"}", Interop, doc.limits()))
     let root = doc.root(d)
     let l = doc.TermLimits(terms: 2, term_bytes: 12, total_bytes: 13)
     let keys = result.unwrap(doc.terms(root, l))
@@ -268,7 +268,7 @@ fn d9_encoded_term_budgets() -> Result[(), ()] {
         b"\x52") {
         return Error(())
     }
-    for overflow in[doc.TermLimits(terms: 1, term_bytes: 12, total_bytes: 13), doc.TermLimits(
+    for overflow in [doc.TermLimits(terms: 1, term_bytes: 12, total_bytes: 13), doc.TermLimits(
         terms: 2, term_bytes: 7, total_bytes: 13), doc.TermLimits(terms: 2, term_bytes: 12,
         total_bytes: 12)] {
         let marker = result.unwrap(doc.terms(root, overflow))
@@ -318,8 +318,8 @@ fn d12_typed_shape() -> Result[(), ()] {
     let tuple_doc = result.unwrap(doc.encode(tuple_shape, (7u16, true), doc.limits()))
     let mut tuple_json: Bytes = list.new()
     result.unwrap(doc.to_json(doc.root(tuple_doc), Interop, mut tuple_json))
-    if tuple_json != b"[7,true]" || result.unwrap(doc.decode_exact(tuple_shape, doc.root(
-        tuple_doc))) != (7u16, true) {
+    if tuple_json != b"[7,true]" || result.unwrap(
+        doc.decode_exact(tuple_shape, doc.root(tuple_doc))) != (7u16, true) {
         return Error(())
     }
     let short = result.unwrap(doc.from_json("[7]", Interop, doc.limits()))
@@ -497,7 +497,7 @@ fn dictionary_lookups(n: u64, first: u64, stop: u64) -> Result[(), ()] {
             return Error(())
         }
     }
-    for absent in["", "0000", "00000x", "99999"] {
+    for absent in ["", "0000", "00000x", "99999"] {
         if let Some(_) = doc.get(v, absent) {
             return Error(())
         }
@@ -653,8 +653,8 @@ fn default_terms(_key: u64, document: doc.Doc) -> Result[List[doc.Term], Capacit
 
 @test
 fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.Error] waits {
-    let mut db = result.unwrap(store.memory(clock, random, store.writer_opening(Memory,
-        1074790400u64, store.default_settings())))
+    let mut db = result.unwrap(store.memory(clock, random,
+        store.writer_opening(Memory, 1074790400u64, store.default_settings())))
     let mut d = store.declare(db, Migrate)?
     let c: std.codec.Codec[doc.Doc] = std.codec.of()
     let mut decl = store.declare_table(mut d, "docs", std.codec.key_u64(), c)?
@@ -699,7 +699,7 @@ fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.E
 
 @test
 fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
-    for source in["", "[", "[0,]", "{\"a\":0,}", "00", "NaN", "\"\\uD800\"", "true false", "1e",
+    for source in ["", "[", "[0,]", "{\"a\":0,}", "00", "NaN", "\"\\uD800\"", "true false", "1e",
         "-", "[1 2]"] {
         region r {
             if let Ok(_) = std.json.parse(r, source) {
@@ -710,7 +710,7 @@ fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
             }
         }
     }
-    for source in["null", " true ", "[]", "{\"a\":[false,null]}", "\"\\uD83D\\uDE00\"", "-0",
+    for source in ["null", " true ", "[]", "{\"a\":[false,null]}", "\"\\uD83D\\uDE00\"", "-0",
         "18446744073709551615", "18446744073709551616", "-9223372036854775809", "1.0", "1e2"] {
         let d = result.unwrap(doc.from_json(source, Interop, doc.limits()))
         let v = doc.root(d)
@@ -774,8 +774,8 @@ fn d12_typed_json_members() -> Result[(), ()] {
     let c: std.codec.Codec[Reading] = std.codec.of()
     let shape = result.unwrap(doc.shape(c))
     let format: std.json.Format[Reading] = result.unwrap(std.json.interop())
-    for value in[Reading(sample: float.from_bits32(0x3dcccccd), note: None, status: Draft), Reading(
-        sample: -12.5f32, note: Some("temp"), status: Published)] {
+    for value in [Reading(sample: float.from_bits32(0x3dcccccd), note: None, status: Draft),
+        Reading(sample: -12.5f32, note: Some("temp"), status: Published)] {
         let d = result.unwrap(doc.encode(shape, value, doc.limits()))
         let read = result.unwrap(doc.decode(shape, doc.root(d)))
         let mut typed_json = string.new()
@@ -800,7 +800,7 @@ fn d12_typed_json_members() -> Result[(), ()] {
             if float.to_bits32(float.narrow(x)) != float.to_bits32(float.narrow(y)) {
                 return Error(())
             }
-            for path in["/status", "/note"] {
+            for path in ["/status", "/note"] {
                 let mut expected = string.new()
                 let mut got = string.new()
                 if let Some(j) = std.json.pointer(a, path) {

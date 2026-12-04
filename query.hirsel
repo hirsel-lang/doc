@@ -84,8 +84,8 @@ fn union_postings[K](tx: store.Tx, ix: store.Postings[Term, K], scans: List[Term
         }
         return Ok(())
     }
-    let mut cur = store.posting_entries(tx, ix, Included(clone(scans[i])), Included(clone(
-        scans[i])))?
+    let mut cur = store.posting_entries(tx, ix, Included(clone(scans[i])),
+        Included(clone(scans[i])))?
     let codec = store.posting_primary(ix)
     let mut left: Option[(Bytes, K)] = None
     let mut right: Option[(Bytes, K)] = None

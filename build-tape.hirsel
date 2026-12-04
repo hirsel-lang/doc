@@ -105,8 +105,8 @@ fn layout(nodes: List[BuildNode], arena: Bytes, source: String, pos: u64) -> Lay
         payload += node_size(nodes[slot], arena, source)
         slot = next_slot(nodes, slot)
     }
-    Layout(count: count, first: first, payload: payload, obj: obj, w: width_for(std.order.max(count,
-        payload)))
+    Layout(count: count, first: first, payload: payload, obj: obj,
+        w: width_for(std.order.max(count, payload)))
 }
 
 // Sort exactly count entries from a linked list and advance input past them.

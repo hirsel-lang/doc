@@ -71,14 +71,14 @@ fn hybrid_schema(mut s: std.codec.Schema, _c: std.codec.Codec[Hybrid]) -> Result
 }
 
 fn hybrid_codec() -> std.codec.Codec[Hybrid] {
-    std.codec.make(code.describe(hybrid_put), code.describe(hybrid_take), code.describe(
-        hybrid_schema), 16)
+    std.codec.make(code.describe(hybrid_put), code.describe(hybrid_take),
+        code.describe(hybrid_schema), 16)
 }
 
 @test
 fn d10_historical_hybrid(clock: Clock, random: Random) -> Result[(), store.Error] waits {
-    let mut db = result.unwrap(store.memory(clock, random, store.writer_opening(Memory,
-        1074790400u64, store.default_settings())))
+    let mut db = result.unwrap(store.memory(clock, random,
+        store.writer_opening(Memory, 1074790400u64, store.default_settings())))
     let previous = std.codec.make(code.describe(previous_put), code.describe(previous_take),
         code.describe(previous_schema), 16)
     let mut declaration = store.declare(db, Migrate)?
@@ -132,8 +132,8 @@ fn index_terms(_k: u64, d: doc.Doc) -> Result[List[doc.Term], Capacity] {
 
 @test
 fn d8_index_recheck(clock: Clock, random: Random) -> Result[(), store.Error] waits {
-    let mut db = result.unwrap(store.memory(clock, random, store.writer_opening(Memory,
-        1074790400u64, store.default_settings())))
+    let mut db = result.unwrap(store.memory(clock, random,
+        store.writer_opening(Memory, 1074790400u64, store.default_settings())))
     let mut d = store.declare(db, Migrate)?
     let c: std.codec.Codec[doc.Doc] = std.codec.of()
     let mut t = store.declare_table(mut d, "documents", std.codec.key_u64(), c)?
@@ -144,7 +144,7 @@ fn d8_index_recheck(clock: Clock, random: Random) -> Result[(), store.Error] wai
         store.Error] {
         let table = view env.0
         let idx = view env.1
-        let source: Inline[String, 5] =["[{\"a\":1},{\"b\":2}]", "[{\"a\":1,\"b\":2}]",
+        let source: Inline[String, 5] = ["[{\"a\":1},{\"b\":2}]", "[{\"a\":1,\"b\":2}]",
             "[0,0,0,0,0,0,0,0,0,{\"a\":1,\"b\":2}]", "\"abcdefghijklmnopqrstu\"",
             "[\"abcdefghijklmnopqrstu\"]"]
         for i in 0u64 .. 5 {
@@ -183,8 +183,8 @@ fn by_price(_k: u64, d: doc.Doc) -> Result[List[doc.Num], Capacity] {
 }
 
 fn by_label(_k: u64, d: doc.Doc) -> Result[List[doc.Scalar], Capacity] {
-    doc.scalars(doc.root(d), "/label", doc.TermLimits(terms: 512, term_bytes: 12,
-        total_bytes: 32768))
+    doc.scalars(doc.root(d), "/label",
+        doc.TermLimits(terms: 512, term_bytes: 12, total_bytes: 32768))
 }
 
 fn range_label(k: u64) -> String {
@@ -198,8 +198,8 @@ fn range_label(k: u64) -> String {
 
 @test
 fn d8_ranges_match_scan(clock: Clock, random: Random) -> Result[(), store.Error] waits {
-    let mut db = result.unwrap(store.memory(clock, random, store.writer_opening(Memory,
-        1074790400u64, store.default_settings())))
+    let mut db = result.unwrap(store.memory(clock, random,
+        store.writer_opening(Memory, 1074790400u64, store.default_settings())))
     let mut d = store.declare(db, Migrate)?
     let c: std.codec.Codec[doc.Doc] = std.codec.of()
     let mut decl = store.declare_table(mut d, "docs", std.codec.key_u64(), c)?
@@ -246,8 +246,8 @@ fn d8_ranges_match_scan(clock: Clock, random: Random) -> Result[(), store.Error]
                 list.push(mut label_keys, k)
             }
         }
-        let mut p = store.entries(tx, env.1, Included(doc.num_u64(9007199254740993)), Excluded(
-            doc.num_u64(9007199254741001)))?
+        let mut p = store.entries(tx, env.1, Included(doc.num_u64(9007199254740993)),
+            Excluded(doc.num_u64(9007199254741001)))?
         let mut got: List[u64] = list.new()
         while let Some((_, k, _)) = store.next_entry(mut p)? {
             list.push(mut got, k)
@@ -256,7 +256,7 @@ fn d8_ranges_match_scan(clock: Clock, random: Random) -> Result[(), store.Error]
             fail("numeric range differs from table scan")
         }
         list.clear(mut got)
-        for clip in[false, true] {
+        for clip in [false, true] {
             let low = if clip {
                 b"\x52"
             } else {
@@ -302,8 +302,8 @@ fn pair(mut b: doc.Builder, a: u64, z: u64) {
 
 @test
 fn d8_generated_pairs_match_scan(clock: Clock, random: Random) -> Result[(), store.Error] waits {
-    let mut db = result.unwrap(store.memory(clock, random, store.writer_opening(Memory,
-        1074790400u64, store.default_settings())))
+    let mut db = result.unwrap(store.memory(clock, random,
+        store.writer_opening(Memory, 1074790400u64, store.default_settings())))
     let mut decl = store.declare(db, Migrate)?
     let c: std.codec.Codec[doc.Doc] = std.codec.of()
     let mut t = store.declare_table(mut decl, "pairs", std.codec.key_u64(), c)?
@@ -312,7 +312,7 @@ fn d8_generated_pairs_match_scan(clock: Clock, random: Random) -> Result[(), sto
     let _ = store.seal(mut db, take decl)?
     let Committed(_) = store.run(mut db, None, (rows, ix), fn(mut tx, env) -> Result[(),
         store.Error] {
-        for start in[0u64, 52u64] {
+        for start in [0u64, 52u64] {
             for k in start .. start + 24 {
                 let mut b = doc.builder(doc.limits())
                 doc.array(mut b)
