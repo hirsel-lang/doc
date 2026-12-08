@@ -532,7 +532,7 @@ fn d12_f32_widens_exactly() -> Result[(), ()] {
     let d = result.unwrap(doc.encode(s, x, doc.limits()))
     let mut out: Bytes = list.new()
     result.unwrap(doc.to_json(doc.root(d), Interop, mut out))
-    let f: std.json.Format[f32] = result.unwrap(std.json.interop())
+    let f: std.json.Format[f32] = result.unwrap(std.json.interop(std.json.IgnoreUnknown))
     let mut typed = string.new()
     let mut scratch: Bytes = list.new()
     result.unwrap(std.json.push_typed(mut typed, f, x, mut scratch))
@@ -773,7 +773,7 @@ type Reading: codec {
 fn d12_typed_json_members() -> Result[(), ()] {
     let c: std.codec.Codec[Reading] = std.codec.of()
     let shape = result.unwrap(doc.shape(c))
-    let format: std.json.Format[Reading] = result.unwrap(std.json.interop())
+    let format: std.json.Format[Reading] = result.unwrap(std.json.interop(std.json.IgnoreUnknown))
     for value in [Reading(sample: float.from_bits32(0x3dcccccd), note: None, status: Draft),
         Reading(sample: -12.5f32, note: Some("temp"), status: Published)] {
         let d = result.unwrap(doc.encode(shape, value, doc.limits()))

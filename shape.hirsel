@@ -16,7 +16,8 @@ pub type ShapeError =
 
 pub fn shape[T](c: std.codec.Codec[T]) -> Result[Shape[T], ShapeError] {
     let desc = std.codec.describe(c) ?=> |e| Encode(e)
-    let plan = std.json.prepare_schema(take desc, Interop) ?=> |take e| Plan(take e)
+    let plan = std.json.prepare_schema(take desc, External(std.json.IgnoreUnknown))
+        ?=> |take e| Plan(take e)
     Ok(Shape(binary: c, plan: arc.new(take plan)))
 }
 

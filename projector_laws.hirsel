@@ -7,8 +7,11 @@ type Line: codec + key {
 
 type Lines = store.Table[(u32, u64, u64), Line]
 
-fn apply_order(mut tx: store.Tx, lines: Lines, delta: store.Delta[u64, doc.Doc]) -> Result[(),
-    store.Error] {
+fn write_order_lines(
+    mut tx: store.Tx,
+    lines: Lines,
+    delta: store.Delta[u64, doc.Doc],
+) -> Result[u64, store.Error] {
     let Some(order) = view delta.value else {
         return Error(MigrationFault)
     }
@@ -20,6 +23,18 @@ fn apply_order(mut tx: store.Tx, lines: Lines, delta: store.Delta[u64, doc.Doc])
     }))
     for i in 0u64 .. list.len(extracted) {
         store.put(mut tx, lines, (delta.generation, delta.key, i), extracted[i])?
+    }
+    Ok(list.len(extracted))
+}
+
+fn apply_order(
+    mut tx: store.Tx,
+    lines: Lines,
+    mut page: store.FoldPage[u64, doc.Doc],
+) -> Result[(), store.Error] {
+    let mut written = 0u64
+    while let Some(delta) = store.next_change(mut page, written)? {
+        written += write_order_lines(mut tx, lines, delta)?
     }
     Ok(())
 }
@@ -60,14 +75,15 @@ fn projector_shreds_order_lines(clock: Clock, random: Random) -> Result[(), stor
     })? else {
         fail("order must commit")
     }
+    let limits = store.Limits(rows: 1, byte_limit: 4096, postings: 4096)
     loop {
-        let step = store.project_step(mut db, "shred", store.Limits(rows: 1,
-            byte_limit: 4096)) ?=> |take error| match take error {
-            Store(take e) => take e,
-            Apply(take e) => take e,
-            Stopped(_) => MigrationFault,
-        }
-        if let Idle = step {
+        let debt = store.tend(mut db, limits)
+            ?=> |take error| match take error {
+                Store(take e) => take e,
+                Apply(take e) => take e,
+                Stopped(_) | Raised(_) => MigrationFault,
+            }
+        if store.idle(debt) {
             break
         }
     }
