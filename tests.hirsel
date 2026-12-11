@@ -726,8 +726,7 @@ fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.E
         store.writer_opening(Memory, 1074790400u64, store.default_settings()),
     ))
     let mut d = store.declare(db, Migrate)?
-    let c: std.codec.Codec[doc.Doc] = std.codec.of()
-    let mut decl = store.declare_table(mut d, "docs", std.codec.key_u64(), c)?
+    let mut decl: store.TableDecl[u64, doc.Doc] = store.declare_table(mut d, "docs")?
     let ix = store.postings(mut d, mut decl, "terms", code.describe(default_terms))?
     let table = store.finish(mut d, take decl)?
     let _ = store.seal(mut db, take d)?

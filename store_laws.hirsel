@@ -98,7 +98,7 @@ fn d10_historical_hybrid(clock: Clock, random: Random) -> Result[(), store.Error
         16,
     )
     let mut declaration = store.declare(db, Migrate)?
-    let decl = store.declare_table(mut declaration, "rows", std.codec.key_u64(), previous)?
+    let decl = store.declare_table_with(mut declaration, "rows", std.codec.key_u64(), previous)?
     let old = store.finish(mut declaration, take decl)?
     let _ = store.seal(mut db, take declaration)?
     let Committed(_) = store.run(
@@ -170,8 +170,7 @@ fn d8_index_recheck(clock: Clock, random: Random) -> Result[(), store.Error] wai
         store.writer_opening(Memory, 1074790400u64, store.default_settings()),
     ))
     let mut d = store.declare(db, Migrate)?
-    let c: std.codec.Codec[doc.Doc] = std.codec.of()
-    let mut t = store.declare_table(mut d, "documents", std.codec.key_u64(), c)?
+    let mut t: store.TableDecl[u64, doc.Doc] = store.declare_table(mut d, "documents")?
     let ix = store.postings(mut d, mut t, "terms", code.describe(index_terms))?
     let rows = store.finish(mut d, take t)?
     let _ = store.seal(mut db, take d)?
@@ -266,8 +265,7 @@ fn d8_ranges_match_scan(clock: Clock, random: Random) -> Result[(), store.Error]
         store.writer_opening(Memory, 1074790400u64, store.default_settings()),
     ))
     let mut d = store.declare(db, Migrate)?
-    let c: std.codec.Codec[doc.Doc] = std.codec.of()
-    let mut decl = store.declare_table(mut d, "docs", std.codec.key_u64(), c)?
+    let mut decl: store.TableDecl[u64, doc.Doc] = store.declare_table(mut d, "docs")?
     let prices = store.index(
         mut d,
         mut decl,
@@ -398,8 +396,7 @@ fn d8_generated_pairs_match_scan(clock: Clock, random: Random) -> Result[(), sto
         store.writer_opening(Memory, 1074790400u64, store.default_settings()),
     ))
     let mut decl = store.declare(db, Migrate)?
-    let c: std.codec.Codec[doc.Doc] = std.codec.of()
-    let mut t = store.declare_table(mut decl, "pairs", std.codec.key_u64(), c)?
+    let mut t: store.TableDecl[u64, doc.Doc] = store.declare_table(mut decl, "pairs")?
     let ix = store.postings(mut decl, mut t, "terms", code.describe(index_terms))?
     let rows = store.finish(mut decl, take t)?
     let _ = store.seal(mut db, take decl)?
