@@ -266,6 +266,7 @@ fn take_shape(plan: std.json.JsonPlan, node: u64, v: DocView, mut s: Shred, dept
             return Error(wrong(s))
         },
         Via(_) => fail("prepared form still contains a via"),
+        _ => return Error(UnsupportedShape),
     }
     Ok(())
 }

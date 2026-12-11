@@ -13,6 +13,7 @@ pub type ShapeError =
     | Range(String)
     | Build(BuildError)
     | ShapeDepth
+    | UnsupportedShape
 
 pub fn shape[T](c: std.codec.Codec[T]) -> Result[Shape[T], ShapeError] {
     let desc = std.codec.describe(c) ?=> |e| Encode(e)
@@ -172,6 +173,7 @@ fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut 
             }
         },
         Via(_) => fail("prepared form still contains a via"),
+        _ => return Error(UnsupportedShape),
     }
     Ok(())
 }
