@@ -33,11 +33,16 @@ pub fn stored(raw: Bytes) -> Result[DocView, Invalid] in raw {
     } else if tag >= 0x40 && tag < 0x80 {
         exact_end(pos + 1 + int.widen(tag - 0x40), limit)?
     } else if tag >= 10 && tag <= 15 {
-        let w = tag_width(tag - (if tag <= 12 {
-            10
-        } else {
-            13
-        }))
+        let w = tag_width(
+            tag -
+                (
+                    if tag <= 12 {
+                        10
+                    } else {
+                        13
+                    }
+                ),
+        )
         if pos + 1 + w > limit {
             return Error(Truncated(limit))
         }

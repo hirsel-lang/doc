@@ -33,10 +33,19 @@ pub fn draft(base: DocView, l: Limits) -> Draft in base {
     } else {
         None
     }
-    Draft(base: base, cap: Limits(max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
-        depth: std.order.min(l.depth, MAX_DEPTH)), same_names: base.at == base.dict.root &&
-        l.depth >= MAX_DEPTH, images: list.new(), edits: list.new(), current: Some((0u32,
-        int.narrow(base.at))), calls: 0, problem: take problem)
+    Draft(
+        base: base,
+        cap: Limits(
+            max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
+            depth: std.order.min(l.depth, MAX_DEPTH),
+        ),
+        same_names: base.at == base.dict.root && l.depth >= MAX_DEPTH,
+        images: list.new(),
+        edits: list.new(),
+        current: Some((0u32, int.narrow(base.at))),
+        calls: 0,
+        problem: take problem,
+    )
 }
 
 fn source_root(d: Draft, src: u32) -> DocView in d {
@@ -55,11 +64,15 @@ fn borrowed(d: Draft, r: Ref) -> DocView in d {
     let stop = if is_container(tag) {
         let w = tag_width(tag & 3)
         let n = word(v.raw, data, w)
-        let ends = data + w + (if tag >= 0x14 {
-            n * v.dict.id_width
-        } else {
-            0u64
-        })
+        let ends = data
+            + w
+            + (
+                if tag >= 0x14 {
+                    n * v.dict.id_width
+                } else {
+                    0u64
+                }
+            )
         ends + n * w + previous_end(v.raw, ends, w, n)
     } else if bare_tag(tag) {
         data
@@ -127,11 +140,15 @@ fn min_size(d: Draft, r: Ref) -> u64 {
 }
 
 fn publish_members(mut d: Draft, take m: Members) -> Result[Ref, EditError] {
-    let mut size = 2 + list.len(m.refs) * (if m.obj {
-        2u64
-    } else {
-        1u64
-    })
+    let mut size = 2
+        + list.len(m.refs)
+            * (
+                if m.obj {
+                    2u64
+                } else {
+                    1u64
+                }
+            )
     for r in m.refs {
         size += min_size(d, r)
         if size > d.cap.max_bytes {
@@ -161,11 +178,14 @@ fn tokens(p: String, op: u64) -> Result[List[String], EditError] {
         while i < stop {
             if data[i] == b'~' {
                 string.push(mut name, string.slice(p, start, i))
-                string.push(mut name, if data[i + 1] == b'0' {
-                    "~"
-                } else {
-                    "/"
-                })
+                string.push(
+                    mut name,
+                    if data[i + 1] == b'0' {
+                        "~"
+                    } else {
+                        "/"
+                    },
+                )
                 i += 2
                 start = i
             } else {
@@ -228,8 +248,15 @@ fn lookup_ref(d: Draft, path: List[String], p: String) -> Result[Ref, EditError]
     Ok(r)
 }
 
-fn update_ref(mut d: Draft, r: Ref, path: List[String], depth: u64, p: String, op: u8,
-    incoming: Option[Ref]) -> Result[Ref, EditError] {
+fn update_ref(
+    mut d: Draft,
+    r: Ref,
+    path: List[String],
+    depth: u64,
+    p: String,
+    op: u8,
+    incoming: Option[Ref],
+) -> Result[Ref, EditError] {
     let mut m = expand(d, r, p)?
     let final = depth + 1 == list.len(path)
     let name = path[depth]
@@ -335,8 +362,12 @@ pub fn remove(mut d: Draft, p: String) -> Result[(), EditError] {
     note_result(mut d, take changed)
 }
 
-fn transfer_ref(mut d: Draft, source: String, target: String, moving: bool) -> Result[(),
-    EditError] {
+fn transfer_ref(
+    mut d: Draft,
+    source: String,
+    target: String,
+    moving: bool,
+) -> Result[(), EditError] {
     let from = tokens(source, d.calls)?
     let to = tokens(target, d.calls)?
     let r = lookup_ref(d, from, source)?

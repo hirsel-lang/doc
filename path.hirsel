@@ -114,8 +114,10 @@ fn ordinal(v: DocView, n: Container, token: Bytes) -> Option[u64] {
 }
 
 fn span_of(v: DocView, n: Container, i: u64) -> (u64, u64) {
-    (n.children + previous_end(v.raw, n.ends, n.width, i), n.children + word(v.raw, n.ends + i *
-        n.width, n.width))
+    (
+        n.children + previous_end(v.raw, n.ends, n.width, i),
+        n.children + word(v.raw, n.ends + i * n.width, n.width),
+    )
 }
 
 fn subview(v: DocView, span: (u64, u64)) -> DocView in v {
@@ -264,7 +266,7 @@ pub fn pointer_at(d: Doc, offset: u64) -> String {
             }
             escape_key(mut path, s)
         } else {
-            string.push_u64(mut path, lo)
+            string.push(mut path, "\(lo)")
         }
         span = span_of(node, n, lo)
     }

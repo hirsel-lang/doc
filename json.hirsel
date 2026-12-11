@@ -68,18 +68,23 @@ fn quoted_span(s: String, mut pos: u64) -> Result[QuotedSpan, JsonError] {
     Error(Json(Syntax(pos)))
 }
 
-fn read_text[T](s: String, span: QuotedSpan, use_text: scoped fn(String) -> Result[T, JsonError]) ->
-    Result[T, JsonError] {
+fn read_text[T](
+    s: String,
+    span: QuotedSpan,
+    use_text: scoped fn(String) -> Result[T, JsonError],
+) -> Result[T, JsonError] {
     if !span.escaped {
         return use_text(string.slice(s, span.start, span.stop))
     }
     let source = string.slice(s, span.start - 1, span.stop + 1)
-    let result = std.json.decode(source, scoped fn(input: String, mut c: std.json.Cursor) -> Result[
-        String, std.json.Error] {
-        let mut text = string.new()
-        std.json.read_string(mut text, input, mut c)?
-        Ok(take text)
-    })
+    let result = std.json.decode(
+        source,
+        scoped fn(input: String, mut c: std.json.Cursor) -> Result[String, std.json.Error] {
+            let mut text = string.new()
+            std.json.read_string(mut text, input, mut c)?
+            Ok(take text)
+        },
+    )
     match take result {
         Ok(take text) => use_text(text),
         Error(Syntax(i)) => Error(Json(Syntax(span.start - 1 + i))),
@@ -198,30 +203,38 @@ fn json_object(mut state: Ingest, s: String) -> Result[(), JsonError] {
             return Error(Json(Syntax(state.pos)))
         }
         space(s, mut state.pos)
-        let outer = read_text(s, span, scoped fn(name: String) -> Result[Option[u32], JsonError] {
-            let dollar = state.profile == Tagged && string.starts_with(name, "$")
-            if dollar && !string.starts_with(name, "$$") {
-                if started {
-                    return Error(BadTag)
+        let outer = read_text(
+            s,
+            span,
+            scoped fn(name: String) -> Result[Option[u32], JsonError] {
+                let dollar = state.profile == Tagged && string.starts_with(name, "$")
+                if dollar && !string.starts_with(name, "$$") {
+                    if started {
+                        return Error(BadTag)
+                    }
+                    let token = quoted_span(s, mut state.pos)?
+                    read_text(
+                        s,
+                        token,
+                        scoped fn(text: String) -> Result[(), JsonError] {
+                            tagged_scalar(mut state.b, name, text)
+                        },
+                    )?
+                    return Ok(None)
                 }
-                let token = quoted_span(s, mut state.pos)?
-                read_text(s, token, scoped fn(text: String) -> Result[(), JsonError] {
-                    tagged_scalar(mut state.b, name, text)
-                })?
-                return Ok(None)
-            }
-            if !started {
-                object(mut state.b)
-                ingest_status(state)?
-                started = true
-            }
-            let previous = if dollar {
-                begin_member(mut state, string.slice(name, 1, string.byte_len(name)), opening)?
-            } else {
-                begin_member(mut state, name, opening)?
-            }
-            Ok(Some(previous))
-        })?
+                if !started {
+                    object(mut state.b)
+                    ingest_status(state)?
+                    started = true
+                }
+                let previous = if dollar {
+                    begin_member(mut state, string.slice(name, 1, string.byte_len(name)), opening)?
+                } else {
+                    begin_member(mut state, name, opening)?
+                }
+                Ok(Some(previous))
+            },
+        )?
         if let Some(previous) = outer {
             let slot = list.len(state.b.nodes)
             json_value(mut state, s)?
@@ -286,10 +299,14 @@ fn json_value(mut state: Ingest, s: String) -> Result[(), JsonError] {
         if !span.escaped && span.start <= MAX_BYTES {
             source_string(mut state.b, span.start, span.stop - span.start)
         } else {
-            read_text(s, span, scoped fn(text: String) -> Result[(), JsonError] {
-                string(mut state.b, text)
-                Ok(())
-            })?
+            read_text(
+                s,
+                span,
+                scoped fn(text: String) -> Result[(), JsonError] {
+                    string(mut state.b, text)
+                    Ok(())
+                },
+            )?
         }
     } else if c == b'-' || int.is_ascii_digit(c) {
         json_number(mut state, s)?

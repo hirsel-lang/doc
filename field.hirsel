@@ -21,8 +21,10 @@ pub fn field[T](c: std.codec.Codec[T], name: String) -> Result[Field[T], FieldEr
     Ok(Field(description: take desc, record: id, prefix: take prefix, offset: offset))
 }
 
-fn plan_prefix(desc: std.codec.Schema, name: String) -> Result[(u64, List[(u64, u64)], u64),
-    FieldError] {
+fn plan_prefix(
+    desc: std.codec.Schema,
+    name: String,
+) -> Result[(u64, List[(u64, u64)], u64), FieldError] {
     let root_type = std.codec.schema_root(desc)
     if root_type[0] != 19 {
         return Error(NotRecord)

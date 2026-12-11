@@ -49,8 +49,13 @@ fn edit_key_id(d: Draft, r: Ref, n: Container, i: u64) -> Ref {
     (r.0, int.narrow(word(v.raw, n.ids + i * v.dict.id_width, v.dict.id_width)))
 }
 
-fn collect_names(d: Draft, r: Ref, depth: u64, mut seen: std.set.Set[Ref], mut names: EditNames) ->
-    Result[(), EditError] {
+fn collect_names(
+    d: Draft,
+    r: Ref,
+    depth: u64,
+    mut seen: std.set.Set[Ref],
+    mut names: EditNames,
+) -> Result[(), EditError] {
     let Some(kids) = edited_children(d, r) else {
         return Ok(())
     }
@@ -89,8 +94,13 @@ type EditExtent {
     width: u64
 }
 
-fn remapped_extent(d: Draft, r: Ref, wi: u64, depth: u64, mut sizes: Map[Ref, EditExtent]) ->
-    Result[EditExtent, EditError] {
+fn remapped_extent(
+    d: Draft,
+    r: Ref,
+    wi: u64,
+    depth: u64,
+    mut sizes: Map[Ref, EditExtent],
+) -> Result[EditExtent, EditError] {
     if let Some(x) = map.get(sizes, r) {
         if depth + x.height > d.cap.depth {
             return Error(Limit(Depth))
@@ -115,11 +125,20 @@ fn remapped_extent(d: Draft, r: Ref, wi: u64, depth: u64, mut sizes: Map[Ref, Ed
         height = std.order.max(height, child_size.height + 1)
     }
     let w = width_for(std.order.max(payload, kids.count))
-    let size = 1 + w + kids.count * (w + (if kids.obj {
-        wi
-    } else {
-        0u64
-    })) + payload
+    let size = 1
+        + w
+        + kids.count
+            * (
+                w
+                    + (
+                        if kids.obj {
+                            wi
+                        } else {
+                            0u64
+                        }
+                    )
+            )
+        + payload
     if size > d.cap.max_bytes {
         return Error(Limit(TooLarge(size)))
     }
@@ -128,19 +147,32 @@ fn remapped_extent(d: Draft, r: Ref, wi: u64, depth: u64, mut sizes: Map[Ref, Ed
     Ok(measured)
 }
 
-fn emit_edit(d: Draft, r: Ref, wi: u64, names: EditNames, ranks: List[u32], sizes: Map[Ref,
-    EditExtent], mut out: Bytes) {
+fn emit_edit(
+    d: Draft,
+    r: Ref,
+    wi: u64,
+    names: EditNames,
+    ranks: List[u32],
+    sizes: Map[Ref, EditExtent],
+    mut out: Bytes,
+) {
     let Some(kids) = edited_children(d, r) else {
         let v = borrowed(d, r)
         list.append(mut out, list.slice(v.raw, v.at, v.limit))
         return
     }
     let w = option.unwrap(map.get(sizes, r)).width
-    list.push(mut out, (if kids.obj {
-        0x14u8
-    } else {
-        0x10u8
-    }) + width_code(w))
+    list.push(
+        mut out,
+        (
+            if kids.obj {
+                0x14u8
+            } else {
+                0x10u8
+            }
+        )
+            + width_code(w),
+    )
     put_word(mut out, w, kids.count)
     if kids.obj {
         for i in 0u64 .. kids.count {

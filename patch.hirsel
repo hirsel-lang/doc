@@ -29,11 +29,16 @@ fn patch_one(mut d: Draft, spec: DocView) -> Result[(), EditError] {
             return test(d, path, incoming)
         }
         let ref = intern_image(mut d, incoming)?
-        return update(mut d, path, if op == "add" {
-            0u8
-        } else {
-            2u8
-        }, Some(ref))
+        return update(
+            mut d,
+            path,
+            if op == "add" {
+                0u8
+            } else {
+                2u8
+            },
+            Some(ref),
+        )
     }
     Error(Operation(d.calls, string.from(path)))
 }

@@ -22,11 +22,15 @@ fn borrowed_size(n: BuildNode, source: String) -> u64 {
 }
 
 fn string_size(size: u64) -> u64 {
-    size + 1 + (if size <= 63 {
-        0u64
-    } else {
-        width_for(size)
-    })
+    size
+        + 1
+        + (
+            if size <= 63 {
+                0u64
+            } else {
+                width_for(size)
+            }
+        )
 }
 
 fn source_string(mut b: Builder, start: u64, size: u64) {
@@ -44,8 +48,12 @@ fn source_string(mut b: Builder, start: u64, size: u64) {
     }
     let index = list.len(b.nodes) - 1
     let threshold: u64 = int.widen(SCALAR_SLOT - INPUT_SLOT - 1)
-    b.nodes[index] = BuildNode(link: INPUT_SLOT + int.narrow(std.order.min(size, threshold)),
-        data: int.narrow(start))
+    b.nodes[
+        index
+    ] = BuildNode(
+        link: INPUT_SLOT + int.narrow(std.order.min(size, threshold)),
+        data: int.narrow(start),
+    )
 }
 
 fn node_size(n: BuildNode, arena: Bytes, source: String) -> u64 {
@@ -105,8 +113,13 @@ fn layout(nodes: List[BuildNode], arena: Bytes, source: String, pos: u64) -> Lay
         payload += node_size(nodes[slot], arena, source)
         slot = next_slot(nodes, slot)
     }
-    Layout(count: count, first: first, payload: payload, obj: obj,
-        w: width_for(std.order.max(count, payload)))
+    Layout(
+        count: count,
+        first: first,
+        payload: payload,
+        obj: obj,
+        w: width_for(std.order.max(count, payload)),
+    )
 }
 
 // Sort exactly count entries from a linked list and advance input past them.
@@ -158,11 +171,14 @@ fn duplicate_path(nodes: List[BuildNode], names: List[Name], target: u64) -> Str
         let obj = key_slot(nodes[slot])
         let mut position = 0u64
         loop {
-            let child_pos = slot + (if obj {
-                1u64
-            } else {
-                0u64
-            })
+            let child_pos = slot
+                + (
+                    if obj {
+                        1u64
+                    } else {
+                        0u64
+                    }
+                )
             let stop = next_slot(nodes, child_pos)
             if target < stop {
                 string.push(mut path, "/")
@@ -170,7 +186,7 @@ fn duplicate_path(nodes: List[BuildNode], names: List[Name], target: u64) -> Str
                     let id: u64 = int.widen(nodes[slot].link - MEMBER_SLOT)
                     escape_key(mut path, names[id].text)
                 } else {
-                    string.push_u64(mut path, position)
+                    string.push(mut path, "\(position)")
                 }
                 pos = child_pos
                 break
@@ -182,8 +198,15 @@ fn duplicate_path(nodes: List[BuildNode], names: List[Name], target: u64) -> Str
     take path
 }
 
-fn measure_tape(mut nodes: List[BuildNode], arena: Bytes, source: String, names: List[Name],
-    remap: List[u32], wi: u64, cap: u64) -> Result[u64, BuildError] {
+fn measure_tape(
+    mut nodes: List[BuildNode],
+    arena: Bytes,
+    source: String,
+    names: List[Name],
+    remap: List[u32],
+    wi: u64,
+    cap: u64,
+) -> Result[u64, BuildError] {
     for i in 0u64 .. list.len(nodes) {
         if key_slot(nodes[i]) {
             let id: u64 = int.widen(nodes[i].link - MEMBER_SLOT)
@@ -197,11 +220,20 @@ fn measure_tape(mut nodes: List[BuildNode], arena: Bytes, source: String, names:
             continue
         }
         let l = layout(nodes, arena, source, i)
-        let size = 1 + l.w + l.count * (l.w + (if l.obj {
-            wi
-        } else {
-            0u64
-        })) + l.payload
+        let size = 1
+            + l.w
+            + l.count
+                * (
+                    l.w
+                        + (
+                            if l.obj {
+                                wi
+                            } else {
+                                0u64
+                            }
+                        )
+                )
+            + l.payload
         if size > cap {
             return Error(TooLarge(size))
         }
@@ -232,8 +264,14 @@ fn measure_tape(mut nodes: List[BuildNode], arena: Bytes, source: String, names:
     Ok(node_size(nodes[0], arena, source))
 }
 
-fn emit_tape(nodes: List[BuildNode], arena: Bytes, source: String, wi: u64, i: u64,
-    mut out: Bytes) {
+fn emit_tape(
+    nodes: List[BuildNode],
+    arena: Bytes,
+    source: String,
+    wi: u64,
+    i: u64,
+    mut out: Bytes,
+) {
     let n = nodes[i]
     if n.link >= INPUT_SLOT && n.link < SCALAR_SLOT {
         let start: u64 = int.widen(n.data)
@@ -262,11 +300,17 @@ fn emit_tape(nodes: List[BuildNode], arena: Bytes, source: String, wi: u64, i: u
         return
     }
     let l = layout(nodes, arena, source, i)
-    list.push(mut out, (if l.obj {
-        0x14u8
-    } else {
-        0x10u8
-    }) + width_code(l.w))
+    list.push(
+        mut out,
+        (
+            if l.obj {
+                0x14u8
+            } else {
+                0x10u8
+            }
+        )
+            + width_code(l.w),
+    )
     put_word(mut out, l.w, l.count)
     if l.obj {
         let mut k = l.first
@@ -279,11 +323,14 @@ fn emit_tape(nodes: List[BuildNode], arena: Bytes, source: String, wi: u64, i: u
         let mut offset = 0u64
         let mut k = l.first
         for _ in 0u64 .. l.count {
-            let child_pos = k + (if l.obj {
-                1u64
-            } else {
-                0u64
-            })
+            let child_pos = k
+                + (
+                    if l.obj {
+                        1u64
+                    } else {
+                        0u64
+                    }
+                )
             if pass == 0 {
                 offset += node_size(nodes[child_pos], arena, source)
                 put_word(mut out, l.w, offset)

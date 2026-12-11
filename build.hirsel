@@ -49,9 +49,21 @@ pub opaque type Builder {
 }
 
 pub fn builder(l: Limits) -> Builder {
-    Builder(cap: Limits(max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
-        depth: std.order.min(l.depth, MAX_DEPTH)), nodes: list.new(), least: 2, arena: list.new(),
-        names: map.new(), name_bytes: 0, frames: list.new(), pending: None, calls: 0, error: None)
+    Builder(
+        cap: Limits(
+            max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
+            depth: std.order.min(l.depth, MAX_DEPTH),
+        ),
+        nodes: list.new(),
+        least: 2,
+        arena: list.new(),
+        names: map.new(),
+        name_bytes: 0,
+        frames: list.new(),
+        pending: None,
+        calls: 0,
+        error: None,
+    )
 }
 
 fn active_call(mut b: Builder) -> bool {
@@ -102,17 +114,22 @@ fn add_node(mut b: Builder, tag: u8, size: u64) -> bool {
         b.error = Some(Depth)
         return false
     }
-    b.least += (if container_node {
-        2u64
-    } else {
-        size
-    }) + (if object_child {
-        2u64
-    } else if depth > 0 {
-        1u64
-    } else {
-        0u64
-    })
+    b.least += (
+        if container_node {
+            2u64
+        } else {
+            size
+        }
+    )
+        + (
+            if object_child {
+                2u64
+            } else if depth > 0 {
+                1u64
+            } else {
+                0u64
+            }
+        )
     if b.least + b.name_bytes > b.cap.max_bytes {
         b.error = Some(TooLarge(b.least + b.name_bytes))
         return false
@@ -128,8 +145,10 @@ fn add_node(mut b: Builder, tag: u8, size: u64) -> bool {
         list.push(mut b.nodes, BuildNode(link: 0, data: int.widen(tag)))
         return false
     }
-    list.push(mut b.nodes,
-        BuildNode(link: SCALAR_SLOT + int.widen(tag), data: int.narrow(list.len(b.arena))))
+    list.push(
+        mut b.nodes,
+        BuildNode(link: SCALAR_SLOT + int.widen(tag), data: int.narrow(list.len(b.arena))),
+    )
     !bare_tag(tag)
 }
 
@@ -195,11 +214,16 @@ pub fn null(mut b: Builder) {
 }
 
 pub fn bool(mut b: Builder, x: bool) {
-    write_fixed(mut b, if x {
-        2
-    } else {
-        1
-    }, 0, 0)
+    write_fixed(
+        mut b,
+        if x {
+            2
+        } else {
+            1
+        },
+        0,
+        0,
+    )
 }
 
 pub fn int(mut b: Builder, x: i64) {
@@ -250,11 +274,14 @@ fn write_span(mut b: Builder, text: bool, raw: Bytes) {
     let tag: u8 = if tiny {
         0x40u8 + int.narrow(size)
     } else {
-        (if text {
-            10u8
-        } else {
-            13u8
-        }) + width_code(w)
+        (
+            if text {
+                10u8
+            } else {
+                13u8
+            }
+        )
+            + width_code(w)
     }
     let prefix: u64 = if tiny {
         1
@@ -329,11 +356,14 @@ fn escape_key(mut path: String, s: String) {
     for i in 0u64 .. list.len(raw) {
         if raw[i] == b'/' || raw[i] == b'~' {
             string.push(mut path, string.slice(s, start, i))
-            string.push(mut path, if raw[i] == b'/' {
-                "~1"
-            } else {
-                "~0"
-            })
+            string.push(
+                mut path,
+                if raw[i] == b'/' {
+                    "~1"
+                } else {
+                    "~0"
+                },
+            )
             start = i + 1
         }
     }
@@ -345,9 +375,17 @@ pub fn finish(take input: Builder) -> Result[Doc, BuildError] {
 }
 
 fn finish_input(take input: Builder, source: String) -> Result[Doc, BuildError] {
-    let Builder(cap: cap, nodes: take tape, arena: take raw_values, names: take interned,
-        name_bytes: name_bytes, frames: take frames, calls: calls, error: take error, ..) =
-        take input
+    let Builder(
+        cap: cap,
+        nodes: take tape,
+        arena: take raw_values,
+        names: take interned,
+        name_bytes: name_bytes,
+        frames: take frames,
+        calls: calls,
+        error: take error,
+        ..,
+    ) = take input
     let mut nodes = take tape
     if let Some(take problem) = take error {
         return Error(take problem)
@@ -360,9 +398,12 @@ fn finish_input(take input: Builder, source: String) -> Result[Doc, BuildError] 
     for take (take s, id) in take interned {
         list.push(mut names, Name(text: take s, id: id))
     }
-    list.sort(mut names, fn(a: Name, z: Name) -> Order {
-        std.order.compare(a.text, z.text)
-    })
+    list.sort(
+        mut names,
+        fn(a: Name, z: Name) -> Order {
+            std.order.compare(a.text, z.text)
+        },
+    )
     let mut remap: List[u32] = list.with_capacity(count)
     list.fill(mut remap, count, 0u32)
     for i in 0u64 .. count {

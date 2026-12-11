@@ -25,28 +25,43 @@ fn scalar_image(v: DocView, room: u64) -> Bytes {
     if k == String || k == Bytes {
         let text = k == String
         let tag = v.raw[v.at]
-        let start = v.at + 1 + (if text && tag >= 0x40 {
-            0u64
-        } else {
-            tag_width(tag - (if text {
-                10u8
-            } else {
-                13u8
-            }))
-        })
+        let start = v.at
+            + 1
+            + (
+                if text && tag >= 0x40 {
+                    0u64
+                } else {
+                    tag_width(
+                        tag -
+                            (
+                                if text {
+                                    10u8
+                                } else {
+                                    13u8
+                                }
+                            ),
+                    )
+                }
+            )
         let span = list.slice(v.raw, start, v.limit)
         if list.len(span) >= room || 1 + escaped_size(span) > room {
-            list.push(mut out, if text {
-                0x52
-            } else {
-                0x62
-            })
+            list.push(
+                mut out,
+                if text {
+                    0x52
+                } else {
+                    0x62
+                },
+            )
         } else {
-            list.push(mut out, if text {
-                0x50
-            } else {
-                0x60
-            })
+            list.push(
+                mut out,
+                if text {
+                    0x50
+                } else {
+                    0x60
+                },
+            )
             list.append(mut out, span)
         }
     } else if k == Int || k == Float {
@@ -59,57 +74,76 @@ fn scalar_image(v: DocView, room: u64) -> Bytes {
         std.codec.encode_key(std.codec.key_i64(), mut out, t.0)
         std.codec.encode_key(std.codec.key_u32(), mut out, t.1)
     } else {
-        list.push(mut out, match k {
-            Bool => if v.raw[v.at] == 2 {
-                0x21u8
-            } else {
-                0x20u8
+        list.push(
+            mut out,
+            match k {
+                Bool => if v.raw[v.at] == 2 {
+                    0x21u8
+                } else {
+                    0x20u8
+                },
+                Array => 0x70,
+                Object => 0x71,
+                _ => 0x10,
             },
-            Array => 0x70,
-            Object => 0x71,
-            _ => 0x10,
-        })
+        )
     }
     take out
 }
 
 pub fn numbers(v: DocView, pattern: String) -> Result[List[Num], Capacity] {
     let mut out: List[Num] = list.new()
-    result.unwrap(each(v, pattern, scoped fn(hit: DocView) {
-        if kind(hit) == Int || kind(hit) == Float {
-            list.push(mut out, number_key(hit))
-        }
-    }))
+    result.unwrap(each(
+        v,
+        pattern,
+        scoped fn(hit: DocView) {
+            if kind(hit) == Int || kind(hit) == Float {
+                list.push(mut out, number_key(hit))
+            }
+        },
+    ))
     Ok(take out)
 }
 
 pub fn times(v: DocView, pattern: String) -> Result[List[Instant], Capacity] {
     let mut out: List[Instant] = list.new()
-    result.unwrap(each(v, pattern, scoped fn(hit: DocView) {
-        if let Some(t) = as_time(hit) {
-            list.push(mut out, instant(t))
-        }
-    }))
+    result.unwrap(each(
+        v,
+        pattern,
+        scoped fn(hit: DocView) {
+            if let Some(t) = as_time(hit) {
+                list.push(mut out, instant(t))
+            }
+        },
+    ))
     Ok(take out)
 }
 
 pub fn strings(v: DocView, pattern: String) -> Result[List[String], Capacity] {
     let mut out: List[String] = list.new()
-    result.unwrap(each(v, pattern, scoped fn(hit: DocView) {
-        if let Some(s) = as_string(hit) {
-            list.push(mut out, string.from(s))
-        }
-    }))
+    result.unwrap(each(
+        v,
+        pattern,
+        scoped fn(hit: DocView) {
+            if let Some(s) = as_string(hit) {
+                list.push(mut out, string.from(s))
+            }
+        },
+    ))
     Ok(take out)
 }
 
 pub fn scalars(v: DocView, pattern: String, l: TermLimits) -> Result[List[Scalar], Capacity] {
     let mut out: List[Scalar] = list.new()
-    result.unwrap(each(v, pattern, scoped fn(hit: DocView) {
-        if !is_container(hit.raw[hit.at]) {
-            list.push(mut out, scalar_image(hit, l.term_bytes))
-        }
-    }))
+    result.unwrap(each(
+        v,
+        pattern,
+        scoped fn(hit: DocView) {
+            if !is_container(hit.raw[hit.at]) {
+                list.push(mut out, scalar_image(hit, l.term_bytes))
+            }
+        },
+    ))
     Ok(take out)
 }
 
@@ -122,8 +156,10 @@ type TermFrame {
 
 fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> bool {
     let empty = Container(count: 0, width: 0, ids: 0, ends: 0, children: 0)
-    let mut stack: Inline[TermFrame, 128] = [TermFrame(node: empty, next: 0, object: false,
-        prefix: 0); 128]
+    let mut stack: Inline[
+        TermFrame,
+        128,
+    ] = [TermFrame(node: empty, next: 0, object: false, prefix: 0); 128]
     let mut depth = 0u64
     let mut path = string.new()
     let mut span = (v.at, v.limit)
@@ -144,8 +180,14 @@ fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> boo
         count += 1
         visit(path, image)
         if is_container(node.raw[node.at]) {
-            stack[depth] = TermFrame(node: contents(node), next: 0, object: kind(node) == Object,
-                prefix: string.byte_len(path))
+            stack[
+                depth
+            ] = TermFrame(
+                node: contents(node),
+                next: 0,
+                object: kind(node) == Object,
+                prefix: string.byte_len(path),
+            )
             depth += 1
         }
         while depth > 0 && stack[depth - 1].next == stack[depth - 1].node.count {
@@ -182,9 +224,13 @@ pub fn fits(v: DocView, l: TermLimits) -> bool {
 
 pub fn terms(v: DocView, l: TermLimits) -> Result[List[Term], Capacity] {
     let mut out: List[Term] = list.new()
-    if !walk_terms(v, l, scoped fn(path: String, image: Bytes) {
-        list.push(mut out, (string.from(path), clone(image)))
-    }) {
+    if !walk_terms(
+        v,
+        l,
+        scoped fn(path: String, image: Bytes) {
+            list.push(mut out, (string.from(path), clone(image)))
+        },
+    ) {
         list.clear(mut out)
         list.push(mut out, ("", b"\xff"))
     }

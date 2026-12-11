@@ -82,11 +82,14 @@ fn extended_suffix(mut sink: Output, profile: Profile) {
 fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), JsonError] {
     match kind(v) {
         Null => write_text(mut sink, "null"),
-        Bool => write_text(mut sink, if v.raw[v.at] == 2 {
-            "true"
-        } else {
-            "false"
-        }),
+        Bool => write_text(
+            mut sink,
+            if v.raw[v.at] == 2 {
+                "true"
+            } else {
+                "false"
+            },
+        ),
         Int => {
             if let Some(u) = as_u64(v) {
                 digits_out(mut sink, u)
@@ -100,23 +103,31 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
             let bits: u64 = list.word_le(v.raw, v.at + 1)
             let x = float.from_bits64(bits)
             if float.is_finite(x) {
-                float.write_json_f64(mut sink, x, scoped fn(mut out: Output, piece: String) {
-                    write_text(mut out, piece)
-                }, scoped fn(mut out: Output, n: u64) {
-                    digits_out(mut out, n)
-                })
+                float.write_json_f64(
+                    mut sink,
+                    x,
+                    scoped fn(mut out: Output, piece: String) {
+                        write_text(mut out, piece)
+                    },
+                    scoped fn(mut out: Output, n: u64) {
+                        digits_out(mut out, n)
+                    },
+                )
             } else {
                 if profile != Tagged {
                     return Error(NonFinite(v.at))
                 }
                 extended_prefix(mut sink, profile, "float")
-                write_text(mut sink, if bits == 0x7ff0000000000000 {
-                    "Infinity"
-                } else if bits == 0xfff0000000000000 {
-                    "-Infinity"
-                } else {
-                    "NaN"
-                })
+                write_text(
+                    mut sink,
+                    if bits == 0x7ff0000000000000 {
+                        "Infinity"
+                    } else if bits == 0xfff0000000000000 {
+                        "-Infinity"
+                    } else {
+                        "NaN"
+                    },
+                )
                 extended_suffix(mut sink, profile)
             }
         },
@@ -177,11 +188,14 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
         _ => {
             let obj = kind(v) == Object
             let n = contents(v)
-            write_text(mut sink, if obj {
-                "{"
-            } else {
-                "["
-            })
+            write_text(
+                mut sink,
+                if obj {
+                    "{"
+                } else {
+                    "["
+                },
+            )
             for i in 0u64 .. n.count {
                 if i != 0 {
                     write_text(mut sink, ",")
@@ -195,11 +209,14 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
                 }
                 print_json(child(v, n, i), profile, mut sink)?
             }
-            write_text(mut sink, if obj {
-                "}"
-            } else {
-                "]"
-            })
+            write_text(
+                mut sink,
+                if obj {
+                    "}"
+                } else {
+                    "]"
+                },
+            )
         },
     }
     Ok(())

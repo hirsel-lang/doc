@@ -43,8 +43,12 @@ type Extent {
     width: u64
 }
 
-fn copy_extent(d: Draft, r: Ref, mut measured: Map[u64, Extent], depth: u64) -> Result[Extent,
-    EditError] {
+fn copy_extent(
+    d: Draft,
+    r: Ref,
+    mut measured: Map[u64, Extent],
+    depth: u64,
+) -> Result[Extent, EditError] {
     if depth > d.cap.depth {
         return Error(Limit(Depth))
     }
@@ -67,11 +71,17 @@ fn copy_extent(d: Draft, r: Ref, mut measured: Map[u64, Extent], depth: u64) -> 
         }
     }
     let w = width_for(std.order.max(count, payload))
-    let size = 1 + w + count * w + payload + (if m.obj {
-        count * d.base.dict.id_width
-    } else {
-        0u64
-    })
+    let size = 1
+        + w
+        + count * w
+        + payload
+        + (
+            if m.obj {
+                count * d.base.dict.id_width
+            } else {
+                0u64
+            }
+        )
     let result = Extent(size: size, width: w)
     map.insert(mut measured, i, result)
     Ok(result)

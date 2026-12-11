@@ -22,8 +22,12 @@ pub fn shape[T](c: std.codec.Codec[T]) -> Result[Shape[T], ShapeError] {
     Ok(Shape(binary: c, plan: arc.new(take plan)))
 }
 
-fn emit_atom(op: u8, raw: Bytes, mut pos: u64, mut b: Builder) -> Result[(),
-    std.codec.DecodeError] {
+fn emit_atom(
+    op: u8,
+    raw: Bytes,
+    mut pos: u64,
+    mut b: Builder,
+) -> Result[(), std.codec.DecodeError] {
     match op {
         0 => null(mut b),
         1 => bool(mut b, std.codec.take_bool(raw, mut pos)?),
@@ -48,8 +52,14 @@ fn emit_atom(op: u8, raw: Bytes, mut pos: u64, mut b: Builder) -> Result[(),
     Ok(())
 }
 
-fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut b: Builder,
-    depth: u64) -> Result[(), ShapeError] {
+fn emit_shape(
+    plan: std.json.JsonPlan,
+    node: u64,
+    raw: Bytes,
+    mut pos: u64,
+    mut b: Builder,
+    depth: u64,
+) -> Result[(), ShapeError] {
     if depth > 64 {
         return Error(ShapeDepth)
     }
@@ -102,11 +112,21 @@ fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut 
                     array(mut b)
                     emit_shape(plan, k, raw, mut pos, mut b, depth + 2)?
                 }
-                emit_shape(plan, item, raw, mut pos, mut b, depth + (if named {
-                    1u64
-                } else {
-                    2u64
-                }))?
+                emit_shape(
+                    plan,
+                    item,
+                    raw,
+                    mut pos,
+                    mut b,
+                    depth
+                        + (
+                            if named {
+                                1u64
+                            } else {
+                                2u64
+                            }
+                        ),
+                )?
                 if !named {
                     end(mut b)
                 }
@@ -116,16 +136,26 @@ fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut 
         Outcome(ok, err) => {
             let tag = std.codec.take_tag(raw, mut pos, 2) ?=> |e| Codec(e)
             object(mut b)
-            key(mut b, if tag == 0 {
-                "ok"
-            } else {
-                "error"
-            })
-            emit_shape(plan, if tag == 0 {
-                ok
-            } else {
-                err
-            }, raw, mut pos, mut b, depth + 1)?
+            key(
+                mut b,
+                if tag == 0 {
+                    "ok"
+                } else {
+                    "error"
+                },
+            )
+            emit_shape(
+                plan,
+                if tag == 0 {
+                    ok
+                } else {
+                    err
+                },
+                raw,
+                mut pos,
+                mut b,
+                depth + 1,
+            )?
             end(mut b)
         },
         Record(fields) => {
@@ -144,8 +174,8 @@ fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut 
             end(mut b)
         },
         Sum(variants) => {
-            let number = std.codec.take_tag(raw, mut pos, int.narrow(list.len(
-                variants))) ?=> |e| Codec(e)
+            let number = std.codec.take_tag(raw, mut pos, int.narrow(list.len(variants)))
+                ?=> |e| Codec(e)
             let variant = variants[int.widen(number)]
             if !variant.live {
                 return Error(Codec(Invalid(pos - 4)))
@@ -160,11 +190,21 @@ fn emit_shape(plan: std.json.JsonPlan, node: u64, raw: Bytes, mut pos: u64, mut 
                     array(mut b)
                 }
                 for item in variant.fields {
-                    emit_shape(plan, item, raw, mut pos, mut b, depth + (if count == 1 {
-                        1u64
-                    } else {
-                        2u64
-                    }))?
+                    emit_shape(
+                        plan,
+                        item,
+                        raw,
+                        mut pos,
+                        mut b,
+                        depth
+                            + (
+                                if count == 1 {
+                                    1u64
+                                } else {
+                                    2u64
+                                }
+                            ),
+                    )?
                 }
                 if count > 1 {
                     end(mut b)

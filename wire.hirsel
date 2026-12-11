@@ -128,8 +128,9 @@ fn check_dictionary(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
             return Error(Offset(slot))
         }
         check_text(raw, start, stop)?
-        if i > 0 && list.compare_bytes(list.slice(raw, previous, start),
-            list.slice(raw, start, stop)) != Less {
+        if i > 0
+            && list.compare_bytes(list.slice(raw, previous, start), list.slice(raw, start, stop))
+                != Less {
             return Error(KeyOrder(start))
         }
         previous = start
@@ -161,11 +162,13 @@ fn container(raw: Bytes, pos: u64, limit: u64, wi: u64) -> Result[Container, Inv
     }
     let span = previous_end(raw, ends, w, n)
     if span > limit - children {
-        return Error(Offset(if n == 0 {
-            pos
-        } else {
-            ends + (n - 1) * w
-        }))
+        return Error(Offset(
+            if n == 0 {
+                pos
+            } else {
+                ends + (n - 1) * w
+            },
+        ))
     }
     if span < limit - children {
         return Error(Trailing(children + span))
@@ -272,11 +275,16 @@ fn check_scalar(raw: Bytes, pos: u64, limit: u64) -> Result[(), Invalid] {
     }
     if tag >= 10 && tag <= 15 {
         let text = tag <= 12
-        let w = tag_width(tag - (if text {
-            10
-        } else {
-            13
-        }))
+        let w = tag_width(
+            tag -
+                (
+                    if text {
+                        10
+                    } else {
+                        13
+                    }
+                ),
+        )
         if start + w > limit {
             return Error(Truncated(limit))
         }
@@ -313,8 +321,15 @@ fn check_tree(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
         rest = list.with_capacity(size)
         list.fill(mut rest, size, 0u8)
     }
-    let empty = Frame(id_slot: 0, end_slot: 0, children: 0, span: 0, width: 0, prev_end: 0,
-        min_id: 0)
+    let empty = Frame(
+        id_slot: 0,
+        end_slot: 0,
+        children: 0,
+        span: 0,
+        width: 0,
+        prev_end: 0,
+        min_id: 0,
+    )
     let mut frames: Inline[Frame, 128] = [empty; 128]
     let mut depth = 0u64
     let mut pos = d.root
@@ -333,8 +348,17 @@ fn check_tree(raw: Bytes, d: Dictionary) -> Result[(), Invalid] {
             }
             // The table ends at children, and container checked that its last
             // offset is exactly the span of the child bytes.
-            frames[depth] = Frame(id_slot: id_slot, end_slot: node.ends, children: node.children,
-                span: limit - node.children, width: node.width, prev_end: 0, min_id: 0)
+            frames[
+                depth
+            ] = Frame(
+                id_slot: id_slot,
+                end_slot: node.ends,
+                children: node.children,
+                span: limit - node.children,
+                width: node.width,
+                prev_end: 0,
+                min_id: 0,
+            )
             depth += 1
         } else {
             check_scalar(raw, pos, limit)?
