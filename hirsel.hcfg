@@ -1,24 +1,42 @@
 pkg_v1.Package(
     name: "hirsel.ai/doc",
-    version: "1.0.3",
-    min_hirsel: "0.5.0",
+    version: "1.0.4",
+    min_hirsel: "0.5.2",
     description: Some("Canonical documents, patches, and Store indexes."),
     topics: Some(["document", "patch", "store", "index", "json"]),
     charge: ChargeV1,
-    sources: [("doc.hirsel", "doc"), ("wire.hirsel", "doc"), ("read.hirsel", "doc"), (
-        "number.hirsel", "doc"), ("path.hirsel", "doc"), ("build.hirsel", "doc"), (
-        "build-tape.hirsel", "doc"), ("json.hirsel", "doc"), ("print.hirsel", "doc"), (
-        "field.hirsel", "doc"), ("terms.hirsel", "doc"), ("shape.hirsel", "doc"), ("decode.hirsel",
-        "doc"), ("edit.hirsel", "doc"), ("edit-copy.hirsel", "doc"), ("edit-remap.hirsel", "doc"), (
-        "patch.hirsel", "doc"), ("query.hirsel", "doc")],
+    sources: [
+        ("doc.hirsel", "doc"),
+        ("wire.hirsel", "doc"),
+        ("read.hirsel", "doc"),
+        ("number.hirsel", "doc"),
+        ("path.hirsel", "doc"),
+        ("build.hirsel", "doc"),
+        ("build-tape.hirsel", "doc"),
+        ("json.hirsel", "doc"),
+        ("print.hirsel", "doc"),
+        ("field.hirsel", "doc"),
+        ("terms.hirsel", "doc"),
+        ("shape.hirsel", "doc"),
+        ("decode.hirsel", "doc"),
+        ("edit.hirsel", "doc"),
+        ("edit-copy.hirsel", "doc"),
+        ("edit-remap.hirsel", "doc"),
+        ("patch.hirsel", "doc"),
+        ("query.hirsel", "doc"),
+    ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
     ],
     tests: Some(Tests(
-        sources: [("tests.hirsel", "tests"), ("patch_laws.hirsel", "tests"), ("model_laws.hirsel",
-            "tests"), ("store_laws.hirsel", "store_laws"), ("projector_laws.hirsel",
-            "projector_laws")],
+        sources: [
+            ("tests.hirsel", "tests"),
+            ("patch_laws.hirsel", "tests"),
+            ("model_laws.hirsel", "tests"),
+            ("store_laws.hirsel", "store_laws"),
+            ("projector_laws.hirsel", "projector_laws"),
+        ],
         root_limit: Some(67108864),
         grants: [Clock, Random],
         runs: [],
