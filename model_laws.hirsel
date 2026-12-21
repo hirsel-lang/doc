@@ -189,7 +189,10 @@ fn reads_match(t: Tree, v: doc.DocView) -> bool {
                 return false
             }
             for i in 0u64 .. list.len(ms) {
-                let Some((name, child)) = doc.member(v, i) else {
+                let Some(name) = doc.member_name(v, i) else {
+                    return false
+                }
+                let Some(child) = doc.member_value(v, i) else {
                     return false
                 }
                 let Some(found) = doc.get(v, ms[i].0) else {

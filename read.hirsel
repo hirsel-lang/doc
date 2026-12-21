@@ -214,7 +214,7 @@ pub fn at(v: DocView, i: u64) -> Option[DocView] in v {
     }
 }
 
-pub fn member(v: DocView, i: u64) -> Option[(View[Bytes], DocView)] in v {
+pub fn member_name(v: DocView, i: u64) -> Option[View[Bytes]] in v {
     if kind(v) != Object {
         return None
     }
@@ -222,7 +222,19 @@ pub fn member(v: DocView, i: u64) -> Option[(View[Bytes], DocView)] in v {
     if i >= n.count {
         None
     } else {
-        Some((name_at(v, n, i), child(v, n, i)))
+        Some(name_at(v, n, i))
+    }
+}
+
+pub fn member_value(v: DocView, i: u64) -> Option[DocView] in v {
+    if kind(v) != Object {
+        return None
+    }
+    let n = contents(v)
+    if i >= n.count {
+        None
+    } else {
+        Some(child(v, n, i))
     }
 }
 
