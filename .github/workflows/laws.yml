@@ -16,4 +16,5 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@92df2e6c97a36c79b483ebb8fa65a60a5d415e88
     with:
+      tests: . --grant Clock --grant Random
       checks: hirsel fmt --check hirsel.hdata
