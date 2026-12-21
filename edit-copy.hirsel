@@ -77,7 +77,7 @@ fn copy_extent(
         + payload
         + (
             if m.obj {
-                count * d.base.dict.id_width
+                count * d.dict.id_width
             } else {
                 0u64
             }
@@ -113,7 +113,7 @@ fn copy_into(d: Draft, r: Ref, measured: Map[u64, Extent], mut out: Bytes) {
     put_word(mut out, w, list.len(m.refs))
     if m.obj {
         for name in m.keys {
-            put_word(mut out, d.base.dict.id_width, option.unwrap(dict_id(d.base, name)))
+            put_word(mut out, d.dict.id_width, option.unwrap(dict_id(base_view(d), name)))
         }
     }
     let mut end_offset = 0u64
@@ -129,13 +129,13 @@ fn copy_into(d: Draft, r: Ref, measured: Map[u64, Extent], mut out: Bytes) {
 fn finish_same(d: Draft, r: Ref) -> Result[Doc, EditError] {
     let mut sizes: Map[u64, Extent] = map.new()
     let extent = copy_extent(d, r, mut sizes, 0)?
-    let start = d.base.dict.root
+    let start = d.dict.root
     let total = start + extent.size
     if total > d.cap.max_bytes {
         return Error(Limit(TooLarge(total)))
     }
     let mut out: Bytes = list.with_capacity(total)
-    list.append(mut out, list.slice(d.base.raw, 0, start))
+    list.append(mut out, list.slice(d.raw, 0, start))
     copy_into(d, r, sizes, mut out)
     Ok(Doc(raw: take out))
 }

@@ -13,8 +13,14 @@ type Members: shareable {
     least: u64
 }
 
+// The base view's fields rather than the view itself: a scoped record anchored on `base`
+// may hold borrows of its fields but not the reader.
 pub opaque scoped type Draft {
-    base: DocView,
+    raw: View[Bytes],
+    dict: Dictionary,
+    checked: bool,
+    at: u64,
+    limit: u64,
     cap: Limits,
     same_names: bool,
     images: List[Doc],
@@ -34,7 +40,11 @@ pub fn draft(base: DocView, l: Limits) -> Draft in base {
         None
     }
     Draft(
-        base: base,
+        raw: base.raw,
+        dict: base.dict,
+        checked: base.checked,
+        at: base.at,
+        limit: base.limit,
         cap: Limits(
             max_bytes: std.order.min(l.max_bytes, MAX_BYTES),
             depth: std.order.min(l.depth, MAX_DEPTH),
@@ -48,9 +58,13 @@ pub fn draft(base: DocView, l: Limits) -> Draft in base {
     )
 }
 
+fn base_view(d: Draft) -> DocView in d {
+    DocView(raw: d.raw, dict: d.dict, checked: d.checked, at: d.at, limit: d.limit)
+}
+
 fn source_root(d: Draft, src: u32) -> DocView in d {
     if src == 0 {
-        return d.base
+        return base_view(d)
     }
     let index: u64 = int.widen(src)
     root(d.images[index - 1])
@@ -281,7 +295,7 @@ fn update_ref(
             m.refs[i] = option.unwrap(incoming)
         }
     } else if final && op == 0 && m.obj {
-        if dict_id(d.base, name) == None {
+        if dict_id(base_view(d), name) == None {
             d.same_names = false
         }
         insert_member(mut m, name, option.unwrap(incoming))
