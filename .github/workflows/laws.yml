@@ -18,3 +18,55 @@ jobs:
     with:
       tests: . --grant Clock --grant Random
       checks: hirsel fmt --check hirsel.hdata
+      floors: '{". --grant Clock --grant Random": 50}'
+      required: |-
+        hirsel.ai/doc@1/projector_laws/projector_shreds_order_lines
+        hirsel.ai/doc@1/store_laws/d10_historical_hybrid
+        hirsel.ai/doc@1/store_laws/d8_generated_pairs_match_scan
+        hirsel.ai/doc@1/store_laws/d8_index_recheck
+        hirsel.ai/doc@1/store_laws/d8_ranges_match_scan
+        hirsel.ai/doc@1/tests/d10_open_current_payload
+        hirsel.ai/doc@1/tests/d11_json_grammar_and_number_classes
+        hirsel.ai/doc@1/tests/d11_nonfinite_offset
+        hirsel.ai/doc@1/tests/d11_object_member_scopes
+        hirsel.ai/doc@1/tests/d11_tagged_leaf_at_max_depth
+        hirsel.ai/doc@1/tests/d11_tagged_roundtrip
+        hirsel.ai/doc@1/tests/d12_f32_widens_exactly
+        hirsel.ai/doc@1/tests/d12_typed_json_members
+        hirsel.ai/doc@1/tests/d12_typed_shape
+        hirsel.ai/doc@1/tests/d13_copy_chain_amplification
+        hirsel.ai/doc@1/tests/d13_last_operation_is_atomic
+        hirsel.ai/doc@1/tests/d13_merge_rfc7396_appendix_a
+        hirsel.ai/doc@1/tests/d13_patch_spec_tests_0
+        hirsel.ai/doc@1/tests/d13_patch_spec_tests_12
+        hirsel.ai/doc@1/tests/d13_patch_tests_0
+        hirsel.ai/doc@1/tests/d13_patch_tests_12
+        hirsel.ai/doc@1/tests/d13_patch_tests_24
+        hirsel.ai/doc@1/tests/d13_patch_tests_36
+        hirsel.ai/doc@1/tests/d13_patch_tests_48
+        hirsel.ai/doc@1/tests/d13_patch_tests_60
+        hirsel.ai/doc@1/tests/d13_patch_tests_72
+        hirsel.ai/doc@1/tests/d13_patch_tests_84
+        hirsel.ai/doc@1/tests/d13_test_compares_rounded_binary64
+        hirsel.ai/doc@1/tests/d1_construction_routes
+        hirsel.ai/doc@1/tests/d1_d5_wire_vectors_and_reads
+        hirsel.ai/doc@1/tests/d1_member_permutation_wire
+        hirsel.ai/doc@1/tests/d2_reject_noncanonical_images
+        hirsel.ai/doc@1/tests/d2_substitutions_0
+        hirsel.ai/doc@1/tests/d2_substitutions_18
+        hirsel.ai/doc@1/tests/d2_substitutions_27
+        hirsel.ai/doc@1/tests/d2_substitutions_9
+        hirsel.ai/doc@1/tests/d3_derived_row_validates_document
+        hirsel.ai/doc@1/tests/d3_store_value_limit
+        hirsel.ai/doc@1/tests/d4_common_prefix_dictionary
+        hirsel.ai/doc@1/tests/d4_depth_and_untrusted_counts
+        hirsel.ai/doc@1/tests/d5_zero_byte_escaped_lookup
+        hirsel.ai/doc@1/tests/d6_dictionary_256_from_0
+        hirsel.ai/doc@1/tests/d6_dictionary_257_from_0
+        hirsel.ai/doc@1/tests/d6_dictionary_65536_from_0
+        hirsel.ai/doc@1/tests/d6_dictionary_65536_from_32769
+        hirsel.ai/doc@1/tests/d6_dictionary_65537_from_0
+        hirsel.ai/doc@1/tests/d6_dictionary_65537_from_32769
+        hirsel.ai/doc@1/tests/d7_numeric_key_order
+        hirsel.ai/doc@1/tests/d9_encoded_term_budgets
+        hirsel.ai/doc@1/tests/d9_store_put_100000_paths
