@@ -6,7 +6,7 @@ pub type Limits {
 }
 
 pub fn limits() -> Limits {
-    Limits(max_bytes: store.page_layout.VALUE_MAX - 6, depth: MAX_DEPTH)
+    Limits(max_bytes: store.VALUE_LIMIT - 6, depth: MAX_DEPTH)
 }
 
 pub type BuildError: shareable =
