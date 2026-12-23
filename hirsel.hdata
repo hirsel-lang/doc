@@ -1,6 +1,6 @@
 pkg_v1.Package(
     name: "hirsel.ai/doc",
-    version: "1.0.4",
+    version: "1.0.5",
     min_hirsel: "0.5.2",
     description: Some("Canonical documents, patches, and Store indexes."),
     topics: Some(["document", "patch", "store", "index", "json"]),
