@@ -22,18 +22,6 @@ fn digits_out(mut sink: Output, n: u64) {
     }
 }
 
-fn padded(mut sink: Output, number: u64, width: u64) {
-    let mut digits: Inline[u8, 64] = [0; 64]
-    let start = int.radix_digits(number, 10, mut digits)
-    for _ in (64 - start) .. width {
-        list.push(mut sink.data, b'0')
-    }
-    for i in start .. 64 {
-        list.push(mut sink.data, digits[i])
-    }
-    sink.size += width
-}
-
 fn quoted(mut sink: Output, s: String, escape_dollar: bool) {
     let leading = escape_dollar && string.starts_with(s, "$")
     if !sink.counting {
@@ -164,24 +152,9 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
                     sink.size += count + 1
                 }
             } else {
-                let civil = option.unwrap(std.time.civil(t, 0))
-                let date = std.time.date_of(civil)
-                padded(mut sink, int.widen(std.time.year(date)), 4)
-                write_text(mut sink, "-")
-                padded(mut sink, int.widen(std.time.month(date)), 2)
-                write_text(mut sink, "-")
-                padded(mut sink, int.widen(std.time.day(date)), 2)
-                write_text(mut sink, "T")
-                padded(mut sink, int.widen(std.time.hour(civil)), 2)
-                write_text(mut sink, ":")
-                padded(mut sink, int.widen(std.time.minute(civil)), 2)
-                write_text(mut sink, ":")
-                padded(mut sink, int.widen(std.time.second(civil)), 2)
-                if digits != 0 {
-                    write_text(mut sink, ".")
-                    padded(mut sink, int.widen(ns), int.widen(digits))
-                }
-                write_text(mut sink, "Z")
+                let mut stamp = string.with_capacity(30)
+                result.unwrap(std.time.push_rfc3339(mut stamp, t, 0, digits))
+                write_text(mut sink, stamp)
             }
             extended_suffix(mut sink, profile)
         },
