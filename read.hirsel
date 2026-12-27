@@ -159,6 +159,11 @@ pub fn as_time(v: DocView) -> Option[std.time.Timestamp] {
 }
 
 pub fn as_string(v: DocView) -> Option[View[String]] in v {
+    string_of(v)
+}
+
+// `as_string`, borrowing only the document.
+fn string_of(v: DocView) -> Option[View[String]] in source(v) {
     if kind(v) != String {
         return None
     }

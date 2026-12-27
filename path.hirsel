@@ -120,7 +120,7 @@ fn span_of(v: DocView, n: Container, i: u64) -> (u64, u64) {
     )
 }
 
-fn subview(v: DocView, span: (u64, u64)) -> DocView in v {
+fn subview(v: DocView, span: (u64, u64)) -> DocView in source(v) {
     DocView(raw: v.raw, dict: v.dict, checked: v.checked, at: span.0, limit: span.1)
 }
 

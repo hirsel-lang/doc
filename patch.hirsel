@@ -7,7 +7,7 @@ fn argument(v: DocView, name: String, op: u64) -> Result[DocView, EditError] in 
 
 fn text_argument(v: DocView, name: String, op: u64) -> Result[View[String], EditError] in v {
     let entry = argument(v, name, op)?
-    if let Some(text) = as_string(entry) {
+    if let Some(text) = string_of(entry) {
         return Ok(text)
     }
     Error(Operation(op, string.from(name)))
