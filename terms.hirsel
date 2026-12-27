@@ -85,7 +85,7 @@ fn scalar_image(v: DocView, room: u64) -> Bytes {
                 },
                 Array => 0x70,
                 Object => 0x71,
-                _ => 0x10,
+                doc.Null | doc.Int | doc.Float | doc.Time | doc.String | doc.Bytes => 0x10,
             },
         )
     }

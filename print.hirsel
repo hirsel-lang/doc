@@ -158,7 +158,7 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
             }
             extended_suffix(mut sink, profile)
         },
-        _ => {
+        doc.Array | doc.Object => {
             let obj = kind(v) == Object
             let n = contents(v)
             write_text(
@@ -209,7 +209,7 @@ fn check_interop(v: DocView) -> Result[(), JsonError] {
                 check_interop(child(v, n, i))?
             }
         },
-        _ => (),
+        doc.Null | doc.Bool | doc.Int | doc.Time | doc.String | doc.Bytes => (),
     }
     Ok(())
 }

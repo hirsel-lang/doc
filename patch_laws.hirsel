@@ -32,7 +32,13 @@ fn tree_num(t: Tree) -> Option[doc.Num] {
         Signed(x) => Some(doc.num_i64(x)),
         Unsigned(x) => Some(doc.num_u64(x)),
         Real(bits) => Some(doc.num_f64(float.from_bits64(bits))),
-        _ => None,
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Stamp(..)
+            | tests.Text(..)
+            | tests.Binary(..)
+            | tests.Items(..)
+            | tests.Fields(..) => None,
     }
 }
 
@@ -52,24 +58,65 @@ fn tree_equal(a: Tree, b: Tree) -> bool {
     match a {
         Nil => match b {
             Nil => true,
-            _ => false,
+            tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Text(..)
+                | tests.Binary(..)
+                | tests.Items(..)
+                | tests.Fields(..) => false,
         },
         Truth(x) => match b {
             Truth(y) => x == y,
-            _ => false,
+            tests.Nil
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Text(..)
+                | tests.Binary(..)
+                | tests.Items(..)
+                | tests.Fields(..) => false,
         },
         Stamp(s1, n1) => match b {
             Stamp(s2, n2) => s1 == s2 && n1 == n2,
-            _ => false,
+            tests.Nil
+                | tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Text(..)
+                | tests.Binary(..)
+                | tests.Items(..)
+                | tests.Fields(..) => false,
         },
         Text(x) => match b {
             Text(y) => x == y,
-            _ => false,
+            tests.Nil
+                | tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Binary(..)
+                | tests.Items(..)
+                | tests.Fields(..) => false,
         },
         Binary(x) => match b {
             Binary(y) => x == y,
-            _ => false,
+            tests.Nil
+                | tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Text(..)
+                | tests.Items(..)
+                | tests.Fields(..) => false,
         },
+        Signed(..) | Unsigned(..) | Real(..) => false,
         Items(xs) => match b {
             Items(ys) => {
                 if list.len(xs) != list.len(ys) {
@@ -82,7 +129,15 @@ fn tree_equal(a: Tree, b: Tree) -> bool {
                 }
                 true
             },
-            _ => false,
+            tests.Nil
+                | tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Text(..)
+                | tests.Binary(..)
+                | tests.Fields(..) => false,
         },
         Fields(xs) => match b {
             Fields(ys) => {
@@ -99,7 +154,15 @@ fn tree_equal(a: Tree, b: Tree) -> bool {
                 }
                 true
             },
-            _ => false,
+            tests.Nil
+                | tests.Truth(..)
+                | tests.Signed(..)
+                | tests.Unsigned(..)
+                | tests.Real(..)
+                | tests.Stamp(..)
+                | tests.Text(..)
+                | tests.Binary(..)
+                | tests.Items(..) => false,
         },
         _ => false,
     }
@@ -195,7 +258,14 @@ fn tree_get(t: Tree, path: List[String], depth: u64) -> Option[Tree] {
             let i = tree_field(ms, key)?
             tree_get(ms[i].1, path, depth + 1)
         },
-        _ => None,
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Signed(..)
+            | tests.Unsigned(..)
+            | tests.Real(..)
+            | tests.Stamp(..)
+            | tests.Text(..)
+            | tests.Binary(..) => None,
     }
 }
 
@@ -255,7 +325,14 @@ fn tree_update(
             }
             None
         },
-        _ => None,
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Signed(..)
+            | tests.Unsigned(..)
+            | tests.Real(..)
+            | tests.Stamp(..)
+            | tests.Text(..)
+            | tests.Binary(..) => None,
     }
 }
 
@@ -287,7 +364,15 @@ fn op_field_text(ms: List[(String, Tree)], name: String) -> Option[String] {
     let i = tree_field(ms, name)?
     match ms[i].1 {
         Text(s) => Some(string.from(s)),
-        _ => None,
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Signed(..)
+            | tests.Unsigned(..)
+            | tests.Real(..)
+            | tests.Stamp(..)
+            | tests.Binary(..)
+            | tests.Items(..)
+            | tests.Fields(..) => None,
     }
 }
 
@@ -432,7 +517,10 @@ fn verify_patch_against_model(base: doc.Doc, ops: doc.Doc) -> Result[Option[doc.
             }
             match draft_finish {
                 Error(Operation(finish_idx, _)) if finish_idx == op_idx => Ok(None),
-                _ => Error("draft finish did not preserve refusal index"),
+                Ok(..)
+                    | Error(
+                        doc.Operation(..) | doc.Limit(..),
+                    ) => Error("draft finish did not preserve refusal index"),
             }
         },
         (Ok(_), Error(_)) => Error("doc.patched accepted a patch the model refused"),
@@ -1406,7 +1494,14 @@ fn collect_pointers(
                 collect_pointers(entry.1, child_path, mut existing, mut targets)
             }
         },
-        _ => {},
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Signed(..)
+            | tests.Unsigned(..)
+            | tests.Real(..)
+            | tests.Stamp(..)
+            | tests.Text(..)
+            | tests.Binary(..) => {},
     }
 }
 

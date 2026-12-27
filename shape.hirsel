@@ -213,7 +213,7 @@ fn emit_shape(
             }
         },
         Via(_) => fail("prepared form still contains a via"),
-        _ => return Error(UnsupportedShape),
+        std.json.Untagged(..) => return Error(UnsupportedShape),
     }
     Ok(())
 }

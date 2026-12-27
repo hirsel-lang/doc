@@ -140,7 +140,7 @@ fn union_postings[K](
             let order = match (view left, view right) {
                 (Some(a), Some(b)) => list.compare_bytes(a.0, b.0),
                 (Some(_), None) => Less,
-                _ => Greater,
+                (None | Some(..), _) => Greater,
             }
             if order == Greater {
                 return Ok(core.replace(mut right, None))

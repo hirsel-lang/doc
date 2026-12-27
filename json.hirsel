@@ -93,7 +93,11 @@ fn read_text[T](
     match take result {
         Ok(take text) => use_text(text),
         Error(Syntax(i)) => Error(Json(Syntax(span.start - 1 + i))),
-        Error(take e) => Error(Json(take e)),
+        Error(NotFinite(i)) => Error(Json(NotFinite(i))),
+        Error(Build(take e)) => Error(Json(Build(take e))),
+        Error(Depth) => Error(Json(Depth)),
+        Error(WrongKind(i)) => Error(Json(WrongKind(i))),
+        Error(IntegerRange(i)) => Error(Json(IntegerRange(i))),
     }
 }
 

@@ -15,7 +15,16 @@ fn reject_field(raw: Bytes) -> bool {
     result.unwrap(std.codec.put_bytes(mut payload, raw))
     match std.codec.decode(c, payload) {
         Error(Value(12)) => true,
-        _ => false,
+        Ok(..)
+            | Error(
+                std.codec.Truncated(..)
+                    | std.codec.Invalid(..)
+                    | std.codec.Utf8(..)
+                    | std.codec.Duplicate(..)
+                    | std.codec.Trailing(..)
+                    | Schema(..)
+                    | std.codec.Value(..),
+            ) => false,
     }
 }
 
@@ -102,7 +111,7 @@ fn d5_zero_byte_escaped_lookup() -> Result[(), ()] {
         ))
         let bad = match doc.pointer(v, "/missing/~3") {
             Error(BadPointer(9)) => true,
-            _ => false
+            Ok(..) | Error(doc.BadPointer(..) | doc.WildcardLimit(..)) => false
         }
         let text_ok = match doc.as_string(tilde_one) {
             Some(s) => s == "é",
@@ -118,7 +127,7 @@ fn d5_zero_byte_escaped_lookup() -> Result[(), ()] {
     }
     match got {
         Ok(true) => Ok(()),
-        _ => Error(())
+        Ok(..) | Error(..) => Error(())
     }
 }
 
@@ -231,7 +240,14 @@ fn d1_member_permutation_wire() -> Result[(), ()] {
     doc.end(mut b)
     match doc.finish(take b) {
         Error(DuplicateKey(p)) if p == "/~1/0/~0" => Ok(()),
-        _ => Error(())
+        Ok(..)
+            | Error(
+                doc.DuplicateKey(..)
+                    | doc.InvalidValue(..)
+                    | doc.Misuse(..)
+                    | doc.Depth
+                    | doc.TooLarge(..),
+            ) => Error(())
     }
 }
 
@@ -258,7 +274,15 @@ fn d11_tagged_roundtrip() -> Result[(), ()] {
         Error(
             NonFinite(p),
         ) if doc.pointer_at(document, p) == "/$/2" && list.len(out) == size => Ok(()),
-        _ => Error(()),
+        Ok(..)
+            | Error(
+                doc.Json(..)
+                    | doc.Build(..)
+                    | doc.BadTag
+                    | doc.NumberRange
+                    | doc.NonFinite(..)
+                    | doc.DuplicateMember(..),
+            ) => Error(()),
     }
 }
 
@@ -292,7 +316,7 @@ fn d10_open_current_payload() -> Result[(), ()] {
     }
     match zero {
         Ok(Some(5)) => Ok(()),
-        _ => Error(())
+        Ok(None | Some(..)) | Error(..) => Error(())
     }
 }
 
@@ -379,7 +403,19 @@ fn d12_typed_shape() -> Result[(), ()] {
     }
     match doc.decode_exact(shape, doc.root(input)) {
         Error(Unknown(p)) if p == "/x" => Ok(()),
-        _ => Error(())
+        Ok(..)
+            | Error(
+                doc.Plan(..)
+                    | doc.Encode(..)
+                    | doc.Codec(..)
+                    | doc.Missing(..)
+                    | doc.Unknown(..)
+                    | doc.WrongKind(..)
+                    | doc.Range(..)
+                    | doc.Build(..)
+                    | doc.ShapeDepth
+                    | doc.UnsupportedShape,
+            ) => Error(())
     }
 }
 
@@ -453,20 +489,58 @@ fn d4_depth_and_untrusted_counts() -> Result[(), ()] {
                 && (
                     match nested {
                         Error(Depth(_)) => true,
-                        _ => false
+                        Ok(..)
+                            | Error(
+                                doc.Truncated(..)
+                                    | doc.Version(..)
+                                    | doc.Reserved(..)
+                                    | doc.Width(..)
+                                    | doc.KeyOrder(..)
+                                    | doc.KeyUnused(..)
+                                    | doc.KeyId(..)
+                                    | doc.Utf8(..)
+                                    | doc.Tag(..)
+                                    | doc.Narrower(..)
+                                    | doc.Offset(..)
+                                    | doc.Size(..)
+                                    | doc.Depth(..)
+                                    | doc.Nan(..)
+                                    | doc.Time(..)
+                                    | doc.Trailing(..)
+                                    | doc.TooLarge(..),
+                            ) => false
                     }
                 )
                 && (
                     match unreasonable {
                         Error(Truncated(_)) => true,
-                        _ => false
+                        Ok(..)
+                            | Error(
+                                doc.Truncated(..)
+                                    | doc.Version(..)
+                                    | doc.Reserved(..)
+                                    | doc.Width(..)
+                                    | doc.KeyOrder(..)
+                                    | doc.KeyUnused(..)
+                                    | doc.KeyId(..)
+                                    | doc.Utf8(..)
+                                    | doc.Tag(..)
+                                    | doc.Narrower(..)
+                                    | doc.Offset(..)
+                                    | doc.Size(..)
+                                    | doc.Depth(..)
+                                    | doc.Nan(..)
+                                    | doc.Time(..)
+                                    | doc.Trailing(..)
+                                    | doc.TooLarge(..),
+                            ) => false
                     }
                 )
         }
     }
     match run {
         Ok(Ok(true)) => Ok(()),
-        _ => Error(())
+        Ok(Ok(..) | Error(..)) | Error(..) => Error(())
     }
 }
 
@@ -740,7 +814,7 @@ fn d4_common_prefix_dictionary() -> Result[(), ()] {
     }
     match run {
         Ok(Ok(Ok(()))) => Ok(()),
-        _ => Error(())
+        Ok(Ok(Ok(..) | Error(..)) | Error(..)) | Error(..) => Error(())
     }
 }
 
@@ -1011,7 +1085,14 @@ fn d3_store_value_limit() -> Result[(), ()] {
     }
     match doc.finish(near_limit_payload(max_doc - 6)) {
         Error(TooLarge(n)) if n == max_doc + 1 => Ok(()),
-        _ => Error(()),
+        Ok(..)
+            | Error(
+                doc.DuplicateKey(..)
+                    | doc.InvalidValue(..)
+                    | doc.Misuse(..)
+                    | doc.Depth
+                    | doc.TooLarge(..),
+            ) => Error(()),
     }
 }
 
@@ -1027,7 +1108,26 @@ fn d11_nonfinite_offset() -> Result[(), ()] {
         let b = doc.to_json(doc.root(d), Interop, mut out)
         match (take a, take b) {
             (Error(NonFinite(14)), Error(NonFinite(14))) => list.len(out) == 0,
-            _ => false,
+            (
+                Ok(..)
+                    | Error(
+                        doc.Json(..)
+                            | doc.Build(..)
+                            | doc.BadTag
+                            | doc.NumberRange
+                            | doc.NonFinite(..)
+                            | doc.DuplicateMember(..),
+                    ),
+                Ok(..)
+                    | Error(
+                        doc.Json(..)
+                            | doc.Build(..)
+                            | doc.BadTag
+                            | doc.NumberRange
+                            | doc.NonFinite(..)
+                            | doc.DuplicateMember(..),
+                    )
+            ) => false,
         }
     }
     if let Ok(true) = ok {} else {
