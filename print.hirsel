@@ -195,6 +195,25 @@ fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), Json
     Ok(())
 }
 
+fn check_interop(v: DocView) -> Result[(), JsonError] {
+    match kind(v) {
+        Float => {
+            let bits: u64 = list.word_le(v.raw, v.at + 1)
+            if !float.is_finite(float.from_bits64(bits)) {
+                return Error(NonFinite(v.at))
+            }
+        },
+        Object | Array => {
+            let n = contents(v)
+            for i in 0u64 .. n.count {
+                check_interop(child(v, n, i))?
+            }
+        },
+        _ => (),
+    }
+    Ok(())
+}
+
 pub fn json_length(v: DocView, profile: Profile) -> Result[u64, JsonError] {
     let mut sink = Output(data: list.new(), size: 0, counting: true)
     print_json(v, profile, mut sink)?
@@ -202,10 +221,9 @@ pub fn json_length(v: DocView, profile: Profile) -> Result[u64, JsonError] {
 }
 
 pub fn to_json(v: DocView, profile: Profile, mut out: Bytes) -> Result[(), JsonError] {
-    // Find an Interop refusal before growing or writing the caller's buffer.
+    // Find non-finite Interop values before growing or writing the caller's buffer.
     if profile == Interop {
-        let size = json_length(v, profile)?
-        list.reserve(mut out, size)
+        check_interop(v)?
     }
     let first = list.len(out)
     let mut sink = Output(data: core.replace(mut out, list.new()), size: 0, counting: false)
