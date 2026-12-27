@@ -314,25 +314,44 @@ fn check_branch(
         return Error(Depth(pos))
     }
     let node = container(raw, pos, limit, d.id_width)?
-    let mut id_slot = node.ids
-    let mut min_id = 0u64
     let mut end_slot = node.ends
     let mut start = node.children
-    while end_slot < node.children {
-        if node.ids != node.ends {
-            let id = word(raw, id_slot, d.id_width)
-            if id >= d.count || id < min_id {
-                return Error(KeyId(id_slot))
+    if node.ids == node.ends {
+        while end_slot < node.children {
+            let stop = node.children + word(raw, end_slot, node.width)
+            if stop <= start || stop > limit {
+                return Error(Offset(end_slot))
             }
-            let bit = 1u8 << int.truncate(id % 8)
-            if id < 512 {
-                local[id / 8] = local[id / 8] | bit
+            let tag = raw[start]
+            if is_container(tag) {
+                check_branch(raw, d, start, stop, depth + 1, mut local, mut rest)?
+            } else if tag <= 2 || tag >= 0x80 {
+                if start + 1 < stop {
+                    return Error(Trailing(start + 1))
+                }
             } else {
-                rest[id / 8 - 64] = rest[id / 8 - 64] | bit
+                check_scalar(raw, start, stop)?
             }
-            min_id = id + 1
-            id_slot += d.id_width
+            start = stop
+            end_slot += node.width
         }
+        return Ok(())
+    }
+    let mut id_slot = node.ids
+    let mut min_id = 0u64
+    while end_slot < node.children {
+        let id = word(raw, id_slot, d.id_width)
+        if id >= d.count || id < min_id {
+            return Error(KeyId(id_slot))
+        }
+        let bit = 1u8 << int.truncate(id % 8)
+        if id < 512 {
+            local[id / 8] = local[id / 8] | bit
+        } else {
+            rest[id / 8 - 64] = rest[id / 8 - 64] | bit
+        }
+        min_id = id + 1
+        id_slot += d.id_width
         let stop = node.children + word(raw, end_slot, node.width)
         if stop <= start || stop > limit {
             return Error(Offset(end_slot))
