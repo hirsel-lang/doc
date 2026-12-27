@@ -97,6 +97,26 @@ fn read_text[T](
     }
 }
 
+fn plain_integer(raw: Bytes, start: u64, stop: u64) -> bool {
+    let mut pos = start
+    if raw[pos] == b'-' {
+        pos += 1
+    }
+    if pos == stop {
+        return false
+    }
+    if raw[pos] == b'0' {
+        return pos + 1 == stop
+    }
+    while pos < stop {
+        if !int.is_ascii_digit(raw[pos]) {
+            return false
+        }
+        pos += 1
+    }
+    true
+}
+
 fn json_number(mut state: Ingest, s: String) -> Result[(), JsonError] {
     let start = state.pos
     let raw = string.as_bytes(s)
@@ -111,16 +131,8 @@ fn json_number(mut state: Ingest, s: String) -> Result[(), JsonError] {
         state.pos += 1
     }
     let spelling = string.slice(s, start, state.pos)
-    // The float reader owns JSON number grammar and correctly rounded binary64.
-    // Preserve plain integer spellings until their exact integer conversion.
-    let parsed = float.parse64(spelling)
-    let x = match parsed {
-        Ok(number) => number,
-        Error(OutOfRange) => return Error(NumberRange),
-        Error(Invalid(i)) => return Error(Json(Syntax(start + i))),
-        Error(Empty) => return Error(Json(Syntax(start))),
-    }
-    if plain {
+    let integer = plain && plain_integer(raw, start, state.pos)
+    if integer {
         if raw[start] == b'-' {
             if let Ok(i) = int.parse_int(spelling, 10) {
                 int(mut state.b, i)
@@ -130,6 +142,17 @@ fn json_number(mut state: Ingest, s: String) -> Result[(), JsonError] {
             uint(mut state.b, u)
             return Ok(())
         }
+    }
+    // The float reader owns JSON number grammar and correctly rounded binary64.
+    // It handles fractions, exponents, and integers outside exact ranges.
+    let parsed = float.parse64(spelling)
+    let x = match parsed {
+        Ok(number) => number,
+        Error(OutOfRange) => return Error(NumberRange),
+        Error(Invalid(i)) => return Error(Json(Syntax(start + i))),
+        Error(Empty) => return Error(Json(Syntax(start))),
+    }
+    if plain {
         if state.profile == Tagged {
             return Error(NumberRange)
         }
