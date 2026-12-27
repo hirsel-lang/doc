@@ -15,14 +15,19 @@ type Ingest {
     seen: List[u32]
 }
 
-fn space(s: String, mut pos: u64) {
-    let raw = string.as_bytes(s)
+fn space(raw: Bytes, mut pos: u64) {
     while pos < list.len(raw) {
         let c = raw[pos]
         if c != 32 && c != 9 && c != 10 && c != 13 {
             break
         }
         pos += 1
+    }
+}
+
+fn skip(raw: Bytes, mut pos: u64) {
+    if pos < list.len(raw) && raw[pos] <= 32 {
+        space(raw, mut pos)
     }
 }
 
@@ -188,7 +193,8 @@ fn begin_member(mut state: Ingest, name: String, opening: u64) -> Result[u32, Js
 }
 
 fn json_object(mut state: Ingest, s: String) -> Result[(), JsonError] {
-    space(s, mut state.pos)
+    let raw = string.as_bytes(s)
+    skip(raw, mut state.pos)
     if accept_byte(s, mut state.pos, b'}') {
         object(mut state.b)
         end(mut state.b)
@@ -198,11 +204,11 @@ fn json_object(mut state: Ingest, s: String) -> Result[(), JsonError] {
     loop {
         let opening = state.pos
         let span = quoted_span(s, mut state.pos)?
-        space(s, mut state.pos)
+        skip(raw, mut state.pos)
         if !accept_byte(s, mut state.pos, b':') {
             return Error(Json(Syntax(state.pos)))
         }
-        space(s, mut state.pos)
+        skip(raw, mut state.pos)
         let outer = read_text(
             s,
             span,
@@ -240,7 +246,7 @@ fn json_object(mut state: Ingest, s: String) -> Result[(), JsonError] {
             json_value(mut state, s)?
             state.b.nodes[slot].data = previous
         }
-        space(s, mut state.pos)
+        skip(raw, mut state.pos)
         if accept_byte(s, mut state.pos, b'}') {
             if outer != None {
                 // The builder may have emitted a parent key entry before this object.
@@ -261,13 +267,14 @@ fn json_object(mut state: Ingest, s: String) -> Result[(), JsonError] {
         if !accept_byte(s, mut state.pos, b',') {
             return Error(Json(Syntax(state.pos)))
         }
-        space(s, mut state.pos)
+        skip(raw, mut state.pos)
     }
 }
 
 fn json_value(mut state: Ingest, s: String) -> Result[(), JsonError] {
     let raw = string.as_bytes(s)
-    if state.pos >= list.len(raw) {
+    let n = list.len(raw)
+    if state.pos >= n {
         return Error(Json(Syntax(state.pos)))
     }
     let c = raw[state.pos]
@@ -279,18 +286,18 @@ fn json_value(mut state: Ingest, s: String) -> Result[(), JsonError] {
         state.pos += 1
         array(mut state.b)
         ingest_status(state)?
-        space(s, mut state.pos)
+        skip(raw, mut state.pos)
         if !accept_byte(s, mut state.pos, b']') {
             loop {
                 json_value(mut state, s)?
-                space(s, mut state.pos)
+                skip(raw, mut state.pos)
                 if accept_byte(s, mut state.pos, b']') {
                     break
                 }
                 if !accept_byte(s, mut state.pos, b',') {
                     return Error(Json(Syntax(state.pos)))
                 }
-                space(s, mut state.pos)
+                skip(raw, mut state.pos)
             }
         }
         end(mut state.b)
@@ -333,9 +340,10 @@ fn json_value(mut state: Ingest, s: String) -> Result[(), JsonError] {
 
 pub fn from_json(s: String, profile: Profile, l: Limits) -> Result[Doc, JsonError] {
     let mut state = Ingest(b: builder(l), profile: profile, pos: 0, seen: list.new())
-    space(s, mut state.pos)
+    let raw = string.as_bytes(s)
+    skip(raw, mut state.pos)
     json_value(mut state, s)?
-    space(s, mut state.pos)
+    skip(raw, mut state.pos)
     if state.pos != string.byte_len(s) {
         return Error(Json(Syntax(state.pos)))
     }
