@@ -66,6 +66,7 @@ fn scalar_image(v: DocView, room: u64) -> Bytes {
         }
     } else if k == Int || k == Float {
         let key_value = number_key(v)
+        list.reserve(mut out, 9)
         list.push(mut out, key_value.0)
         std.codec.encode_key(std.codec.key_u64(), mut out, key_value.1)
     } else if k == Time {
@@ -147,62 +148,45 @@ pub fn scalars(v: DocView, pattern: String, l: TermLimits) -> Result[List[Scalar
     Ok(take out)
 }
 
-type TermFrame {
-    node: Container,
-    next: u64,
-    object: bool,
-    prefix: u64
-}
-
-fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> bool {
-    let empty = Container(count: 0, width: 0, ids: 0, ends: 0, children: 0)
-    let mut stack: Inline[
-        TermFrame,
-        128,
-    ] = [TermFrame(node: empty, next: 0, object: false, prefix: 0); 128]
-    let mut depth = 0u64
-    let mut path = string.new()
-    let mut span = (v.at, v.limit)
-    let mut count = 0u64
-    let mut total = 0u64
-    loop {
-        let node = subview(v, span)
-        let path_size = escaped_size(string.as_bytes(path))
-        if count == l.terms || path_size >= l.term_bytes {
-            return false
+fn visit_terms(
+    node: DocView,
+    mut path: String,
+    path_size: u64,
+    mut left: TermLimits,
+    visit: scoped fn(String, Bytes),
+) -> bool {
+    if left.terms == 0 || path_size >= left.term_bytes {
+        return false
+    }
+    let image = scalar_image(node, left.term_bytes - path_size)
+    let size = path_size + escaped_size(image)
+    if size > left.term_bytes || size > left.total_bytes {
+        return false
+    }
+    left.total_bytes -= size
+    left.terms -= 1
+    visit(path, image)
+    if !is_container(node.raw[node.at]) {
+        return true
+    }
+    let n = contents(node)
+    if n.count == 0 {
+        return true
+    }
+    let prefix = string.byte_len(path)
+    if kind(node) == Array {
+        string.push(mut path, "/*")
+        for i in 0u64 .. n.count {
+            if !visit_terms(child(node, n, i), mut path, path_size + 2, mut left, visit) {
+                return false
+            }
         }
-        let image = scalar_image(node, l.term_bytes - path_size)
-        let size = path_size + escaped_size(image)
-        if size > l.term_bytes || size > l.total_bytes - total {
-            return false
-        }
-        total += size
-        count += 1
-        visit(path, image)
-        if is_container(node.raw[node.at]) {
-            stack[
-                depth
-            ] = TermFrame(
-                node: contents(node),
-                next: 0,
-                object: kind(node) == Object,
-                prefix: string.byte_len(path),
-            )
-            depth += 1
-        }
-        while depth > 0 && stack[depth - 1].next == stack[depth - 1].node.count {
-            depth -= 1
-        }
-        if depth == 0 {
-            return true
-        }
-        let f = stack[depth - 1]
-        stack[depth - 1].next += 1
-        string.truncate(mut path, f.prefix)
-        string.push(mut path, "/")
-        if f.object {
-            let name = name_at(v, f.node, f.next)
-            if list.len(name) > l.term_bytes - string.byte_len(path) {
+        string.truncate(mut path, prefix)
+    } else {
+        for i in 0u64 .. n.count {
+            string.push(mut path, "/")
+            let name = name_at(node, n, i)
+            if list.len(name) > left.term_bytes - string.byte_len(path) {
                 return false
             }
             let s = option.unwrap(string.view_utf8(name))
@@ -211,11 +195,20 @@ fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> boo
             } else {
                 escape_key(mut path, s)
             }
-        } else {
-            string.push(mut path, "*")
+            let child_size = escaped_size(string.as_bytes(path))
+            if !visit_terms(child(node, n, i), mut path, child_size, mut left, visit) {
+                return false
+            }
+            string.truncate(mut path, prefix)
         }
-        span = span_of(v, f.node, f.next)
     }
+    true
+}
+
+fn walk_terms(v: DocView, l: TermLimits, visit: scoped fn(String, Bytes)) -> bool {
+    let mut path = string.new()
+    let mut left = l
+    visit_terms(v, mut path, 2, mut left, visit)
 }
 
 pub fn fits(v: DocView, l: TermLimits) -> bool {
