@@ -1,34 +1,463 @@
 // Cases adapted from json-patch/json-patch-tests, tests.json and spec_tests.json.
 // Copyright 2014 The Authors. SPDX-License-Identifier: Apache-2.0
+fn tree_clone(t: Tree) -> Tree {
+    match t {
+        Nil => Nil,
+        Truth(b) => Truth(b),
+        Signed(x) => Signed(x),
+        Unsigned(x) => Unsigned(x),
+        Real(bits) => Real(bits),
+        Stamp(s, ns) => Stamp(s, ns),
+        Text(s) => Text(string.from(s)),
+        Binary(raw) => Binary(clone(raw)),
+        Items(xs) => {
+            let mut out: List[Tree] = list.with_capacity(list.len(xs))
+            for x in xs {
+                list.push(mut out, tree_clone(x))
+            }
+            Items(take out)
+        },
+        Fields(ms) => {
+            let mut out: List[(String, Tree)] = list.with_capacity(list.len(ms))
+            for entry in ms {
+                list.push(mut out, (string.from(entry.0), tree_clone(entry.1)))
+            }
+            Fields(take out)
+        },
+    }
+}
+
+fn tree_num(t: Tree) -> Option[doc.Num] {
+    match t {
+        Signed(x) => Some(doc.num_i64(x)),
+        Unsigned(x) => Some(doc.num_u64(x)),
+        Real(bits) => Some(doc.num_f64(float.from_bits64(bits))),
+        _ => None,
+    }
+}
+
+fn tree_field(ms: List[(String, Tree)], name: String) -> Option[u64] {
+    for i in 0u64 .. list.len(ms) {
+        if ms[i].0 == name {
+            return Some(i)
+        }
+    }
+    None
+}
+
+fn tree_equal(a: Tree, b: Tree) -> bool {
+    if let (Some(na), Some(nb)) = (tree_num(a), tree_num(b)) {
+        return na == nb
+    }
+    match a {
+        Nil => match b {
+            Nil => true,
+            _ => false,
+        },
+        Truth(x) => match b {
+            Truth(y) => x == y,
+            _ => false,
+        },
+        Stamp(s1, n1) => match b {
+            Stamp(s2, n2) => s1 == s2 && n1 == n2,
+            _ => false,
+        },
+        Text(x) => match b {
+            Text(y) => x == y,
+            _ => false,
+        },
+        Binary(x) => match b {
+            Binary(y) => x == y,
+            _ => false,
+        },
+        Items(xs) => match b {
+            Items(ys) => {
+                if list.len(xs) != list.len(ys) {
+                    return false
+                }
+                for i in 0u64 .. list.len(xs) {
+                    if !tree_equal(xs[i], ys[i]) {
+                        return false
+                    }
+                }
+                true
+            },
+            _ => false,
+        },
+        Fields(xs) => match b {
+            Fields(ys) => {
+                if list.len(xs) != list.len(ys) {
+                    return false
+                }
+                for entry in xs {
+                    let Some(j) = tree_field(ys, entry.0) else {
+                        return false
+                    }
+                    if !tree_equal(entry.1, ys[j].1) {
+                        return false
+                    }
+                }
+                true
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn parse_rfc6901(p: String) -> Option[List[String]] {
+    let raw = string.as_bytes(p)
+    let n = list.len(raw)
+    if n == 0 {
+        return Some(list.new())
+    }
+    if raw[0] != b'/' {
+        return None
+    }
+    let mut parts: List[String] = list.new()
+    let mut i = 1u64
+    loop {
+        if list.len(parts) >= 128 {
+            return None
+        }
+        let mut token = string.new()
+        let mut start = i
+        while i < n && raw[i] != b'/' {
+            if raw[i] == b'~' {
+                if i + 1 >= n {
+                    return None
+                }
+                let esc = raw[i + 1]
+                if esc != b'0' && esc != b'1' {
+                    return None
+                }
+                string.push(mut token, string.slice(p, start, i))
+                string.push(
+                    mut token,
+                    if esc == b'0' {
+                        "~"
+                    } else {
+                        "/"
+                    },
+                )
+                i += 2
+                start = i
+            } else {
+                i += 1
+            }
+        }
+        string.push(mut token, string.slice(p, start, i))
+        list.push(mut parts, take token)
+        if i == n {
+            return Some(take parts)
+        }
+        i += 1
+    }
+}
+
+fn parse_array_index(token: String, count: u64, allow_end: bool) -> Option[u64] {
+    if allow_end && token == "-" {
+        return Some(count)
+    }
+    let raw = string.as_bytes(token)
+    let n = list.len(raw)
+    if n == 0 || (n > 1 && raw[0] == b'0') {
+        return None
+    }
+    let mut idx = 0u64
+    for c in raw {
+        if c < b'0' || c > b'9' {
+            return None
+        }
+        idx = idx * 10 + int.widen(c - b'0')
+        if idx > count {
+            return None
+        }
+    }
+    if !allow_end && idx == count {
+        None
+    } else {
+        Some(idx)
+    }
+}
+
+fn tree_get(t: Tree, path: List[String], depth: u64) -> Option[Tree] {
+    if depth == list.len(path) {
+        return Some(tree_clone(t))
+    }
+    let key = path[depth]
+    match t {
+        Items(xs) => {
+            let i = parse_array_index(key, list.len(xs), false)?
+            tree_get(xs[i], path, depth + 1)
+        },
+        Fields(ms) => {
+            let i = tree_field(ms, key)?
+            tree_get(ms[i].1, path, depth + 1)
+        },
+        _ => None,
+    }
+}
+
+fn clone_required(val: Option[Tree]) -> Tree {
+    match val {
+        Some(v) => tree_clone(v),
+        None => fail("expected patch value"),
+    }
+}
+
+fn tree_update(
+    t: Tree,
+    path: List[String],
+    depth: u64,
+    mode: u8,
+    val: Option[Tree],
+) -> Option[Tree] {
+    let key = path[depth]
+    let final = depth + 1 == list.len(path)
+    match t {
+        Items(xs) => {
+            let mut next: List[Tree] = list.with_capacity(list.len(xs) + 1)
+            for item in xs {
+                list.push(mut next, tree_clone(item))
+            }
+            let i = parse_array_index(key, list.len(next), final && mode == 0)?
+            if !final {
+                next[i] = tree_update(next[i], path, depth + 1, mode, val)?
+            } else if mode == 1 {
+                let _ = std.list.remove(mut next, i)
+            } else if mode == 0 {
+                std.list.insert(mut next, i, clone_required(val))
+            } else {
+                next[i] = clone_required(val)
+            }
+            Some(Items(take next))
+        },
+        Fields(ms) => {
+            let mut next: List[(String, Tree)] = list.with_capacity(list.len(ms) + 1)
+            for entry in ms {
+                list.push(mut next, (string.from(entry.0), tree_clone(entry.1)))
+            }
+            if let Some(i) = tree_field(next, key) {
+                if !final {
+                    let updated = tree_update(next[i].1, path, depth + 1, mode, val)?
+                    next[i] = (string.from(next[i].0), take updated)
+                } else if mode == 1 {
+                    let _ = std.list.remove(mut next, i)
+                } else {
+                    next[i] = (string.from(key), clone_required(val))
+                }
+                return Some(Fields(take next))
+            }
+            if final && mode == 0 {
+                list.push(mut next, (string.from(key), clone_required(val)))
+                return Some(Fields(take next))
+            }
+            None
+        },
+        _ => None,
+    }
+}
+
+fn tree_apply_update(
+    cur: Option[Tree],
+    path: List[String],
+    mode: u8,
+    val: Option[Tree],
+) -> Option[Option[Tree]] {
+    if list.len(path) == 0 {
+        if mode != 0 {
+            let Some(_) = cur else {
+                return None
+            }
+        }
+        return match val {
+            Some(v) => Some(Some(tree_clone(v))),
+            None => Some(None),
+        }
+    }
+    let Some(root_tree) = cur else {
+        return None
+    }
+    let updated = tree_update(root_tree, path, 0, mode, val)?
+    Some(Some(take updated))
+}
+
+fn op_field_text(ms: List[(String, Tree)], name: String) -> Option[String] {
+    let i = tree_field(ms, name)?
+    match ms[i].1 {
+        Text(s) => Some(string.from(s)),
+        _ => None,
+    }
+}
+
+fn tree_lookup(cur: Option[Tree], path: List[String]) -> Option[Tree] {
+    match cur {
+        Some(root_tree) => tree_get(root_tree, path, 0),
+        None => None,
+    }
+}
+
+fn tree_patch(base: Tree, ops: Tree) -> Result[Tree, u64] {
+    let Items(actions) = ops else {
+        return Error(0)
+    }
+    let mut cur: Option[Tree] = Some(tree_clone(base))
+    let count = list.len(actions)
+    for idx in 0u64 .. count {
+        let Fields(spec) = actions[idx] else {
+            return Error(idx)
+        }
+        let Some(op) = op_field_text(spec, "op") else {
+            return Error(idx)
+        }
+        let Some(path_str) = op_field_text(spec, "path") else {
+            return Error(idx)
+        }
+        let Some(path) = parse_rfc6901(path_str) else {
+            return Error(idx)
+        }
+        if op == "remove" {
+            let Some(take next) = tree_apply_update(cur, path, 1, None) else {
+                return Error(idx)
+            }
+            cur = take next
+        } else if op == "add" || op == "replace" || op == "test" {
+            let Some(vi) = tree_field(spec, "value") else {
+                return Error(idx)
+            }
+            let incoming = tree_clone(spec[vi].1)
+            if op == "test" {
+                let Some(found) = tree_lookup(cur, path) else {
+                    return Error(idx)
+                }
+                if !tree_equal(found, incoming) {
+                    return Error(idx)
+                }
+            } else {
+                let mode: u8 = if op == "add" {
+                    0
+                } else {
+                    2
+                }
+                let Some(take next) = tree_apply_update(cur, path, mode, Some(take incoming)) else {
+                    return Error(idx)
+                }
+                cur = take next
+            }
+        } else if op == "copy" || op == "move" {
+            let Some(from_str) = op_field_text(spec, "from") else {
+                return Error(idx)
+            }
+            let Some(from) = parse_rfc6901(from_str) else {
+                return Error(idx)
+            }
+            let Some(take picked) = tree_lookup(cur, from) else {
+                return Error(idx)
+            }
+            if op == "move" {
+                let mut shared = 0u64
+                while shared < list.len(from)
+                    && shared < list.len(path)
+                    && from[shared] == path[shared] {
+                    shared += 1
+                }
+                if shared == list.len(from) {
+                    if shared == list.len(path) {
+                        continue
+                    }
+                    return Error(idx)
+                }
+                let Some(take removed) = tree_apply_update(cur, from, 1, None) else {
+                    return Error(idx)
+                }
+                cur = take removed
+            }
+            let Some(take next) = tree_apply_update(cur, path, 0, Some(take picked)) else {
+                return Error(idx)
+            }
+            cur = take next
+        } else {
+            return Error(idx)
+        }
+    }
+    match take cur {
+        Some(take done) => Ok(take done),
+        None => Error(count),
+    }
+}
+
+fn tree_to_doc(t: Tree) -> doc.Doc {
+    let mut b = doc.builder(doc.limits())
+    emit_model(mut b, t)
+    result.unwrap(doc.finish(take b))
+}
+
+fn verify_patch_against_model(base: doc.Doc, ops: doc.Doc) -> Result[Option[doc.Doc], String] {
+    let before: Bytes = clone(doc.canonical(base))
+    let actual = doc.patched(doc.root(base), doc.root(ops), doc.limits())
+    let oracle = tree_patch(model(doc.canonical(base)), model(doc.canonical(ops)))
+    let mut d = doc.draft(doc.root(base), doc.limits())
+    let draft_patch = doc.patch(mut d, doc.root(ops))
+    let draft_finish = doc.finish_edit(take d)
+    if doc.canonical(base) != before {
+        return Error("base document bytes mutated")
+    }
+    match (take actual, take oracle) {
+        (Ok(take patched), Ok(take expected_tree)) => {
+            if let Error(_) = doc.check(doc.canonical(patched)) {
+                return Error("patched output failed canonical wire check")
+            }
+            let Ok(()) = draft_patch else {
+                return Error("draft patch disagreed with patched")
+            }
+            let Ok(take from_draft) = draft_finish else {
+                return Error("draft finish disagreed with patched")
+            }
+            if doc.canonical(from_draft) != doc.canonical(patched) {
+                return Error("draft finish canonical bytes differed from patched")
+            }
+            let reference = tree_to_doc(tree_clone(expected_tree))
+            if !doc.equivalent(doc.root(patched), doc.root(reference)) {
+                return Error("patched document differed from tree model")
+            }
+            if !tree_equal(model(doc.canonical(patched)), expected_tree) {
+                return Error("decoded patched tree differed from tree model")
+            }
+            Ok(Some(take patched))
+        },
+        (Error(Operation(op_idx, _)), Error(oracle_idx)) => {
+            if op_idx != oracle_idx {
+                return Error("refused operation index disagreed with tree model")
+            }
+            match draft_finish {
+                Error(Operation(finish_idx, _)) if finish_idx == op_idx => Ok(None),
+                _ => Error("draft finish did not preserve refusal index"),
+            }
+        },
+        (Ok(_), Error(_)) => Error("doc.patched accepted a patch the model refused"),
+        (Error(_), Ok(_)) => Error("doc.patched refused a patch the model accepted"),
+        (Error(Limit(_)), Error(_)) => Error("unexpected limit error on bounded patch"),
+    }
+}
+
 fn patch_case(input: String, actions: String, expected: Option[String]) -> bool {
     let base = result.unwrap(doc.from_json(input, Interop, doc.limits()))
     let ops = result.unwrap(doc.from_json(actions, Interop, doc.limits()))
-    let actual = doc.patched(doc.root(base), doc.root(ops), doc.limits())
-    region r {
-        let tree = result.unwrap(std.json.parse(r, input))
-        let script = result.unwrap(std.json.parse(r, actions))
-        let oracle = std.json.patch(r, tree, script)
-        if let Some(text) = expected {
-            let Ok(take patched) = actual else {
-                return false
-            }
-            let Ok(Some(edited)) = oracle else {
-                return false
-            }
-            let mut raw = string.new()
-            std.json.push_json(mut raw, edited)
-            let reference = result.unwrap(doc.from_json(raw, Interop, doc.limits()))
-            let target = result.unwrap(doc.from_json(text, Interop, doc.limits()))
-            return doc.equivalent(doc.root(patched), doc.root(target))
-                && doc.equivalent(doc.root(patched), doc.root(reference))
-        }
-        if let Error(_) = actual {
-            if let Error(_) = oracle {
-                return true
-            }
-        }
+    let Ok(take checked) = verify_patch_against_model(base, ops) else {
+        return false
     }
-    false
+    if let Some(text) = expected {
+        let Some(take patched) = checked else {
+            return false
+        }
+        let target = result.unwrap(doc.from_json(text, Interop, doc.limits()))
+        return doc.equivalent(doc.root(patched), doc.root(target))
+    }
+    match checked {
+        None => true,
+        Some(_) => false,
+    }
 }
 
 fn merge_case(input: String, patch: String, expected: String) -> bool {
@@ -811,4 +1240,308 @@ fn d13_merge_rfc7396_appendix_a() -> Result[(), ()] {
         fail("RFC 7396 case 15")
     }
     Ok(())
+}
+
+fn gen_key(mut s: std.prop.Source) -> String {
+    let pick = std.prop.below(mut s, 8)
+    if pick == 0 {
+        return string.from("a")
+    }
+    if pick == 1 {
+        return string.from("b")
+    }
+    if pick == 2 {
+        return string.from("c")
+    }
+    if pick == 3 {
+        return string.from("")
+    }
+    if pick == 4 {
+        return string.from("0")
+    }
+    if pick == 5 {
+        return string.from("-")
+    }
+    if pick == 6 {
+        return string.from("a/b")
+    }
+    string.from("m~n")
+}
+
+fn gen_tree(mut s: std.prop.Source, depth: u64) -> Tree {
+    let choices: u64 = if depth == 0 {
+        5
+    } else {
+        7
+    }
+    let kind = std.prop.below(mut s, choices)
+    if kind == 0 {
+        return Nil
+    }
+    if kind == 1 {
+        return Truth(std.prop.below(mut s, 2) == 1)
+    }
+    if kind == 2 {
+        let v: i64 = int.narrow(std.prop.below(mut s, 9))
+        return Signed(v - 4)
+    }
+    if kind == 3 {
+        let pick = std.prop.below(mut s, 4)
+        let f: f64 = if pick == 0 {
+            0.0
+        } else if pick == 1 {
+            -0.0
+        } else if pick == 2 {
+            1.5
+        } else {
+            2.0
+        }
+        return Real(float.to_bits64(f))
+    }
+    if kind == 4 {
+        return Text(gen_key(mut s))
+    }
+    if kind == 5 {
+        let len = std.prop.below(mut s, 4)
+        let mut items: List[Tree] = list.with_capacity(len)
+        for _ in 0u64 .. len {
+            list.push(mut items, gen_tree(mut s, depth - 1))
+        }
+        return Items(take items)
+    }
+    let len = std.prop.below(mut s, 4)
+    let mut fields: List[(String, Tree)] = list.with_capacity(len)
+    for _ in 0u64 .. len {
+        let k = gen_key(mut s)
+        if tree_field(fields, k) == None {
+            list.push(mut fields, (take k, gen_tree(mut s, depth - 1)))
+        }
+    }
+    Fields(take fields)
+}
+
+fn escape_token(token: String) -> String {
+    let raw = string.as_bytes(token)
+    let mut out = string.new()
+    for b in raw {
+        if b == b'~' {
+            string.push(mut out, "~0")
+        } else if b == b'/' {
+            string.push(mut out, "~1")
+        } else {
+            let mut single: Bytes = list.with_capacity(1)
+            list.push(mut single, b)
+            string.push(mut out, option.unwrap(string.view_utf8(single)))
+        }
+    }
+    take out
+}
+
+fn gen_pointer(mut s: std.prop.Source) -> String {
+    let special = std.prop.below(mut s, 12)
+    if special == 0 {
+        return string.from("")
+    }
+    if special == 1 {
+        return string.from("bad")
+    }
+    if special == 2 {
+        return string.from("/~2")
+    }
+    if special == 3 {
+        return string.from("/00")
+    }
+    let segs = 1 + std.prop.below(mut s, 3)
+    let mut out = string.new()
+    for _ in 0u64 .. segs {
+        string.push(mut out, "/")
+        let pick = std.prop.below(mut s, 10)
+        if pick < 3 {
+            let idx = std.prop.below(mut s, 4)
+            if idx == 0 {
+                string.push(mut out, "0")
+            } else if idx == 1 {
+                string.push(mut out, "1")
+            } else if idx == 2 {
+                string.push(mut out, "2")
+            } else {
+                string.push(mut out, "-")
+            }
+        } else {
+            string.push(mut out, escape_token(gen_key(mut s)))
+        }
+    }
+    take out
+}
+
+fn collect_pointers(
+    t: Tree,
+    prefix: String,
+    mut existing: List[String],
+    mut targets: List[String],
+) {
+    list.push(mut existing, string.from(prefix))
+    list.push(mut targets, string.from(prefix))
+    match t {
+        Items(xs) => {
+            let mut dash = string.from(prefix)
+            string.push(mut dash, "/-")
+            list.push(mut targets, take dash)
+            for i in 0u64 .. list.len(xs) {
+                let mut child_path = string.from(prefix)
+                string.push(mut child_path, "/\(i)")
+                collect_pointers(xs[i], child_path, mut existing, mut targets)
+            }
+        },
+        Fields(ms) => {
+            for extra in ["/a", "/b", "/a~1b", "/m~0n"] {
+                let mut candidate = string.from(prefix)
+                string.push(mut candidate, extra)
+                list.push(mut targets, take candidate)
+            }
+            for entry in ms {
+                let mut child_path = string.from(prefix)
+                string.push(mut child_path, "/")
+                string.push(mut child_path, escape_token(entry.0))
+                collect_pointers(entry.1, child_path, mut existing, mut targets)
+            }
+        },
+        _ => {},
+    }
+}
+
+fn pick_pointer(mut s: std.prop.Source, pool: List[String]) -> String {
+    if list.len(pool) > 0 && std.prop.below(mut s, 10) < 7 {
+        return string.from(pool[std.prop.below(mut s, list.len(pool))])
+    }
+    gen_pointer(mut s)
+}
+
+fn gen_op(
+    mut s: std.prop.Source,
+    base: Tree,
+    existing: List[String],
+    targets: List[String],
+) -> Tree {
+    if std.prop.below(mut s, 25) == 0 {
+        return Signed(1)
+    }
+    let kind = std.prop.below(mut s, 7)
+    let op_name = if kind == 0 {
+        "add"
+    } else if kind == 1 {
+        "remove"
+    } else if kind == 2 {
+        "replace"
+    } else if kind == 3 {
+        "move"
+    } else if kind == 4 {
+        "copy"
+    } else if kind == 5 {
+        "test"
+    } else {
+        "unknown"
+    }
+    let path_str = if kind == 0 || kind == 3 || kind == 4 {
+        pick_pointer(mut s, targets)
+    } else {
+        pick_pointer(mut s, existing)
+    }
+    let mut ms: List[(String, Tree)] = list.new()
+    if std.prop.below(mut s, 20) != 0 {
+        list.push(mut ms, (string.from("op"), Text(string.from(op_name))))
+    }
+    if std.prop.below(mut s, 20) != 0 {
+        list.push(mut ms, (string.from("path"), Text(string.from(path_str))))
+    }
+    if kind == 0 || kind == 2 || kind == 5 {
+        if std.prop.below(mut s, 16) != 0 {
+            let mut chosen = gen_tree(mut s, 1)
+            if kind == 5 && std.prop.below(mut s, 2) == 0 {
+                if let Some(parts) = parse_rfc6901(path_str) {
+                    if let Some(take cur_val) = tree_get(base, parts, 0) {
+                        chosen = take cur_val
+                    }
+                }
+            }
+            list.push(mut ms, (string.from("value"), take chosen))
+        }
+    }
+    if kind == 3 || kind == 4 {
+        if std.prop.below(mut s, 16) != 0 {
+            list.push(mut ms, (string.from("from"), Text(pick_pointer(mut s, existing))))
+        }
+    }
+    Fields(take ms)
+}
+
+fn gen_patch_case() -> std.prop.Gen[(Tree, Tree)] {
+    std.prop.make(
+        fn(mut s: std.prop.Source) -> (Tree, Tree) {
+            let base = gen_tree(mut s, 2)
+            if std.prop.below(mut s, 25) == 0 {
+                return (take base, Fields(list.new()))
+            }
+            let mut existing: List[String] = list.new()
+            let mut targets: List[String] = list.new()
+            collect_pointers(base, "", mut existing, mut targets)
+            let len = std.prop.below(mut s, 6)
+            let mut ops: List[Tree] = list.with_capacity(len)
+            for _ in 0u64 .. len {
+                list.push(mut ops, gen_op(mut s, base, existing, targets))
+            }
+            (take base, Items(take ops))
+        },
+        fn(_pair: (Tree, Tree), mut out: String) {
+            string.push(mut out, "patch_case")
+        },
+    )
+}
+
+@test
+fn d13_patch_model_laws() -> Result[(), ()] {
+    if !patch_case("{\"a\":1}", "[{\"op\":\"remove\",\"path\":\"\"}]", None) {
+        fail("root removal without restore must fail")
+    }
+    if !patch_case(
+        "{\"a\":1}",
+        "[{\"op\":\"remove\",\"path\":\"\"},{\"op\":\"add\",\"path\":\"\",\"value\":{\"b\":2}}]",
+        Some("{\"b\":2}"),
+    ) {
+        fail("root removal followed by add must succeed")
+    }
+    if !patch_case(
+        "{\"a\":{\"b\":1}}",
+        "[{\"op\":\"move\",\"from\":\"/a\",\"path\":\"/a/c\"}]",
+        None,
+    ) {
+        fail("move into own descendant must fail")
+    }
+    if !patch_case(
+        "{\"a\":1}",
+        "[{\"op\":\"copy\",\"from\":\"\",\"path\":\"/self\"}]",
+        Some("{\"a\":1,\"self\":{\"a\":1}}"),
+    ) {
+        fail("copy root into child must succeed")
+    }
+    if !patch_case("{\"a\":1}", "{\"op\":\"add\",\"path\":\"/b\",\"value\":2}", None) {
+        fail("non-array patch must fail at index 0")
+    }
+    if !patch_case("{\"a\":1}", "[{\"op\":\"add\",\"path\":\"/b\",\"value\":2},42]", None) {
+        fail("non-object op element must fail at its exact index")
+    }
+    let mut cfg = std.prop.config()
+    cfg.seed = 0x5061746368
+    cfg.cases = 160
+    cfg.case_bytes = 1048576
+    std.prop.check(
+        cfg,
+        gen_patch_case(),
+        fn(pair: (Tree, Tree)) -> Result[(), String] {
+            let base = tree_to_doc(pair.0)
+            let ops = tree_to_doc(pair.1)
+            let _ = verify_patch_against_model(base, ops)?
+            Ok(())
+        },
+    )
 }

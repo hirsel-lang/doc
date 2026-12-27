@@ -39,7 +39,7 @@ Use `builder(limits())`, then scalar, `array`, `object`, `key` and `end` calls. 
 
 `shape(codec)` prepares the Interop schema for a caller's binary codec. `encode` builds a document, `decode` projects known members and `decode_exact` refuses unknown members. A typed Bytes field becomes binary. Missing record fields use their declared defaults or an optional field's None. Doc projections return `UnsupportedShape` when they encounter an untagged union.
 
-A typed f32 widens exactly to binary64. The f32 nearest 0.1 prints as `0.10000000149011612` in a Doc and as `0.1` in typed JSON. Narrowing the document value restores the original f32 bits. JSON Patch compares numbers after document conversion. A `test` against `2.0000000000000000000000001` therefore succeeds on `2`. The text-based `std.json.patch` retains the extra decimal digits and refuses that test.
+A typed f32 widens exactly to binary64. The f32 nearest 0.1 prints as `0.10000000149011612` in a Doc and as `0.1` in typed JSON. Narrowing the document value restores the original f32 bits. JSON Patch compares numbers after document conversion. A `test` against `2.0000000000000000000000001` therefore succeeds on `2`. An exact decimal JSON Patch retains the extra decimal digits and refuses that test.
 
 ## Store indexes
 

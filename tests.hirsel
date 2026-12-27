@@ -575,17 +575,74 @@ fn d13_test_compares_rounded_binary64() -> Result[(), ()] {
     let actions = "[{\"op\":\"test\",\"path\":\"\",\"value\":2.0000000000000000000000001}]"
     let d = result.unwrap(doc.from_json(source, Interop, doc.limits()))
     let ops = result.unwrap(doc.from_json(actions, Interop, doc.limits()))
-    let Ok(_) = doc.patched(doc.root(d), doc.root(ops), doc.limits()) else {
+    let Ok(take patched) = doc.patched(doc.root(d), doc.root(ops), doc.limits()) else {
+        return Error(())
+    }
+    if doc.canonical(patched) != doc.canonical(d) {
         return Error(())
     }
     region r {
         let input = result.unwrap(std.json.parse(r, source))
         let patch = result.unwrap(std.json.parse(r, actions))
-        if let Error(TestFailed(0)) = std.json.patch(r, input, patch) {
-            return Ok(())
+        let Some(value) = std.json.pointer(patch, "/0/value") else {
+            return Error(())
+        }
+        let mut lhs = string.new()
+        let mut rhs = string.new()
+        std.json.push_json(mut lhs, input)
+        std.json.push_json(mut rhs, value)
+        if lhs != "2" || rhs != "2.0000000000000000000000001" {
+            return Error(())
         }
     }
-    Error(())
+    let next_f64 = result
+        .unwrap(doc.from_json(
+        "[{\"op\":\"test\",\"path\":\"\",\"value\":2.0000000000000004}]",
+        Interop,
+        doc.limits(),
+    ))
+    if let Error(Operation(0, path)) = doc.patched(doc.root(d), doc.root(next_f64), doc.limits()) {
+        if path != "" {
+            return Error(())
+        }
+    } else {
+        return Error(())
+    }
+    let neg_zero = result.unwrap(doc.from_json("-0.0", Interop, doc.limits()))
+    let zero_test = result
+        .unwrap(doc.from_json(
+        "[{\"op\":\"test\",\"path\":\"\",\"value\":0}]",
+        Interop,
+        doc.limits(),
+    ))
+    if let Ok(_) = doc.patched(doc.root(neg_zero), doc.root(zero_test), doc.limits()) {} else {
+        return Error(())
+    }
+    let exact_edge = result.unwrap(doc.from_json("9007199254740992", Interop, doc.limits()))
+    let rounded_float = result
+        .unwrap(doc.from_json(
+        "[{\"op\":\"test\",\"path\":\"\",\"value\":9007199254740993.0}]",
+        Interop,
+        doc.limits(),
+    ))
+    if let Ok(
+        _,
+    ) = doc.patched(doc.root(exact_edge), doc.root(rounded_float), doc.limits()) {} else {
+        return Error(())
+    }
+    let distinct_int = result
+        .unwrap(doc.from_json(
+        "[{\"op\":\"test\",\"path\":\"\",\"value\":9007199254740993}]",
+        Interop,
+        doc.limits(),
+    ))
+    if let Error(
+        Operation(0, _),
+    ) = doc.patched(doc.root(exact_edge), doc.root(distinct_int), doc.limits()) {
+        Ok(())
+    } else {
+        Error(())
+    }
 }
 
 @test

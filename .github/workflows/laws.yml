@@ -20,7 +20,7 @@ jobs:
       seed-sha256: 57c1cc629cdcaf8cb7afcf2c9d92f0f6905f33e3d1feff682e928c16ae15750b
       tests: . --grant Clock --grant Random
       checks: hirsel fmt --check hirsel.hdata
-      floors: '{". --grant Clock --grant Random": 50}'
+      floors: '{". --grant Clock --grant Random": 51}'
       required: |-
         hirsel.ai/doc@1/projector_laws/projector_shreds_order_lines
         hirsel.ai/doc@1/store_laws/d10_historical_hybrid
@@ -39,6 +39,7 @@ jobs:
         hirsel.ai/doc@1/tests/d13_copy_chain_amplification
         hirsel.ai/doc@1/tests/d13_last_operation_is_atomic
         hirsel.ai/doc@1/tests/d13_merge_rfc7396_appendix_a
+        hirsel.ai/doc@1/tests/d13_patch_model_laws
         hirsel.ai/doc@1/tests/d13_patch_spec_tests_0
         hirsel.ai/doc@1/tests/d13_patch_spec_tests_12
         hirsel.ai/doc@1/tests/d13_patch_tests_0
