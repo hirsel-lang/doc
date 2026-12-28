@@ -124,31 +124,69 @@ fn plain_integer(raw: Bytes, start: u64, stop: u64) -> bool {
 }
 
 // Reads an integer of up to 18 digits, or steps over the digits it starts with.
+const POWERS: Inline[u64, 8] = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000]
+
+// The value of eight digits, first digit in the low byte.
+fn eight_digits(digits: u64) -> u64 noalloc {
+    let pairs = int.wrapping_add(int.wrapping_mul(digits, 10), digits >> 8)
+    let high = int.wrapping_mul(pairs & 0x000000FF000000FF, 0x000F424000000064)
+    let low = int.wrapping_mul((pairs >> 16) & 0x000000FF000000FF, 0x0000271000000001)
+    int.wrapping_add(high, low) >> 32
+}
+
 fn short_integer(raw: Bytes, mut pos: u64) -> Option[i64] {
     let negative = raw[pos] == b'-'
     if negative {
         pos += 1
     }
     let start = pos
-    let mut n = 0i64
-    while pos < list.len(raw) && pos - start < 18 && int.is_ascii_digit(raw[pos]) {
-        n = n * 10 + int.widen(raw[pos] - b'0')
-        pos += 1
+    let size = list.len(raw)
+    let mut n = 0u64
+    let mut at = start
+    let mut ended = false
+    while at + 8 <= size && at - start <= 8 {
+        let w: u64 = list.word_le(raw, at)
+        let digits = w ^ 0x3030303030303030
+        let above = (digits & 0x7f7f7f7f7f7f7f7f) + 0x7676767676767676
+        let other = (above | digits) & 0x8080808080808080
+        if other != 0 {
+            let count: u64 = int.widen(int.trailing_zeros(other) >> 3)
+            if count > 0 {
+                n = n * POWERS[count]
+                    + eight_digits(int.wrapping_shl(digits, int.narrow(64 - count * 8)))
+                at += count
+            }
+            ended = true
+            break
+        }
+        n = n * 100000000 + eight_digits(digits)
+        at += 8
     }
-    if pos == start || raw[start] == b'0' && pos - start > 1 {
+    while !ended && at < size && at - start < 18 && int.is_ascii_digit(raw[at]) {
+        n = n * 10 + int.widen(raw[at] - b'0')
+        at += 1
+    }
+    pos = at
+    if at == start || raw[start] == b'0' && at - start > 1 {
         return None
     }
-    if pos < list.len(raw) {
-        let c = raw[pos]
-        if c == b'.' || c == b'e' || c == b'E' || c == b'-' || c == b'+' || int.is_ascii_digit(c) {
+    if at < size {
+        let c = raw[at]
+        if c == b'.'
+            || c == b'e'
+            || c == b'E'
+            || c == b'-'
+            || c == b'+'
+            || !ended && int.is_ascii_digit(c) {
             return None
         }
     }
+    let value: i64 = int.truncate(n)
     Some(
         if negative {
-            -n
+            -value
         } else {
-            n
+            value
         },
     )
 }
@@ -352,15 +390,35 @@ fn json_value(mut state: Ingest, s: String) -> Result[(), JsonError] {
         skip(raw, mut state.pos)
         if !accept_byte(s, mut state.pos, b']') {
             loop {
-                json_value(mut state, s)?
-                skip(raw, mut state.pos)
-                if accept_byte(s, mut state.pos, b']') {
-                    break
+                let start = state.pos
+                if start < n && (raw[start] == b'-' || int.is_ascii_digit(raw[start])) {
+                    if let Some(x) = short_integer(raw, mut state.pos) {
+                        int_element(mut state.b, x)
+                    } else {
+                        state.pos = start
+                        json_number(mut state, s)?
+                    }
+                    ingest_status(state)?
+                } else {
+                    json_value(mut state, s)?
                 }
-                if !accept_byte(s, mut state.pos, b',') {
+                if state.pos < n && raw[state.pos] <= 32 {
+                    space(raw, mut state.pos)
+                }
+                if state.pos == n {
                     return Error(Json(Syntax(state.pos)))
                 }
-                skip(raw, mut state.pos)
+                let after = raw[state.pos]
+                if after != b',' && after != b']' {
+                    return Error(Json(Syntax(state.pos)))
+                }
+                state.pos += 1
+                if after == b']' {
+                    break
+                }
+                if state.pos < n && raw[state.pos] <= 32 {
+                    space(raw, mut state.pos)
+                }
             }
         }
         end(mut state.b)

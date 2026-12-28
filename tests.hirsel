@@ -927,6 +927,14 @@ fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
         "1e",
         "-",
         "[1 2]",
+        "[01]",
+        "[-]",
+        "[-012345678]",
+        "[1-2]",
+        "[12345678 9]",
+        "[123456789x]",
+        "[1234567890123456.]",
+        "[12345678",
     ] {
         region r {
             if let Ok(_) = std.json.parse(r, source) {
@@ -949,6 +957,7 @@ fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
         "-9223372036854775809",
         "1.0",
         "1e2",
+        "[1234567.5,-12,9007199254740993]",
     ] {
         let d = result.unwrap(doc.from_json(source, Interop, doc.limits()))
         let v = doc.root(d)
@@ -990,6 +999,37 @@ fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
             if doc.kind(v) != Float {
                 return Error(())
             }
+        }
+    }
+    let mut r = std.rand.new(8259, 0)
+    for _ in 0u64 .. 60 {
+        let mut b = doc.builder(doc.limits())
+        doc.array(mut b)
+        let mut tight = string.from("[")
+        let mut loose = string.from("[ ")
+        for i in 0u64 .. 1 + std.rand.below(mut r, 40) {
+            let bits: i64 = int.truncate(std.rand.next(mut r))
+            let x = bits >> int.narrow(std.rand.below(mut r, 64))
+            doc.int(mut b, x)
+            if i > 0 {
+                string.push(mut tight, ",")
+                string.push(mut loose, " ,\t")
+            }
+            string.push(mut tight, "\(x)")
+            string.push(mut loose, "\(x)")
+        }
+        doc.end(mut b)
+        string.push(mut tight, "]")
+        string.push(mut loose, "\n]")
+        let built = result.unwrap(doc.finish(take b))
+        let d = result.unwrap(doc.from_json(tight, Interop, doc.limits()))
+        let e = result.unwrap(doc.from_json(loose, Interop, doc.limits()))
+        let mut printed: Bytes = list.new()
+        result.unwrap(doc.to_json(doc.root(d), Interop, mut printed))
+        if printed != string.as_bytes(tight)
+            || doc.canonical(d) != doc.canonical(built)
+            || doc.canonical(e) != doc.canonical(built) {
+            return Error(())
         }
     }
     region r {

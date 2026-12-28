@@ -43,7 +43,7 @@ fn source_string(mut b: Builder, start: u64, size: u64) {
     } else {
         10 + width_code(width_for(size))
     }
-    if !add_node(mut b, tag, string_size(size)) {
+    if !add_node(mut b, tag, string_size(size), 0) {
         return
     }
     let index = list.len(b.nodes) - 1
@@ -110,8 +110,14 @@ fn layout(nodes: List[BuildNode], arena: Bytes, source: String, pos: u64) -> Lay
             slot += 1
         }
         count += 1
-        payload += node_size(nodes[slot], arena, source)
-        slot = next_slot(nodes, slot)
+        let n = nodes[slot]
+        if n.link < MEMBER_SLOT {
+            payload += int.widen(n.data)
+            slot = int.widen(n.link)
+        } else {
+            payload += node_size(n, arena, source)
+            slot += 1
+        }
     }
     Layout(
         count: count,
@@ -286,6 +292,35 @@ fn set_word(mut out: Bytes, pos: u64, w: u64, bits: u64) {
     }
 }
 
+fn emit_scalar(n: BuildNode, arena: Bytes, source: String, mut out: Bytes) {
+    let tag: u8 = int.narrow(n.link - SCALAR_SLOT)
+    if bare_tag(tag) {
+        list.push(mut out, tag)
+        return
+    }
+    let start: u64 = int.widen(n.data)
+    if tag == 4 {
+        let x: u16 = int.truncate(int.wrapping_shl(n.data, 8) | 4)
+        list.put_word_le(mut out, x)
+    } else if fixed_tag(tag) {
+        list.push(mut out, tag)
+        if tag == 5 {
+            let x: u16 = int.truncate(n.data)
+            list.put_word_le(mut out, x)
+        } else if tag == 6 {
+            list.put_word_le(mut out, n.data)
+        } else {
+            let x: u64 = list.word_le(arena, start)
+            list.put_word_le(mut out, x)
+        }
+    } else if is_container(tag) {
+        list.push(mut out, tag)
+        list.push(mut out, 0u8)
+    } else {
+        list.append(mut out, list.slice(arena, start, start + node_size(n, arena, source)))
+    }
+}
+
 fn emit_tape(
     nodes: List[BuildNode],
     arena: Bytes,
@@ -309,16 +344,7 @@ fn emit_tape(
         return
     }
     if n.link >= SCALAR_SLOT {
-        let tag: u8 = int.narrow(n.link - SCALAR_SLOT)
-        if bare_tag(tag) {
-            list.push(mut out, tag)
-        } else if is_container(tag) {
-            list.push(mut out, tag)
-            list.push(mut out, 0u8)
-        } else {
-            let start: u64 = int.widen(n.data)
-            list.append(mut out, list.slice(arena, start, start + node_size(n, arena, source)))
-        }
+        emit_scalar(n, arena, source, mut out)
         return
     }
     let obj = key_slot(nodes[i + 1])
@@ -367,11 +393,20 @@ fn emit_tape(
     let mut k = first
     for _ in 0u64 .. count {
         if obj {
-            emit_tape(nodes, arena, source, wi, k + 1, mut out)
+            if nodes[k + 1].link >= SCALAR_SLOT {
+                emit_scalar(nodes[k + 1], arena, source, mut out)
+            } else {
+                emit_tape(nodes, arena, source, wi, k + 1, mut out)
+            }
             k = int.widen(nodes[k].data)
         } else {
-            emit_tape(nodes, arena, source, wi, k, mut out)
-            k = next_slot(nodes, k)
+            if nodes[k].link >= SCALAR_SLOT {
+                emit_scalar(nodes[k], arena, source, mut out)
+                k += 1
+            } else {
+                emit_tape(nodes, arena, source, wi, k, mut out)
+                k = next_slot(nodes, k)
+            }
         }
         set_word(mut out, end_slot, w, list.len(out) - children)
         end_slot += w

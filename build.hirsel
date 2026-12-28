@@ -19,6 +19,7 @@ pub type BuildError: shareable =
 // In preorder, a container points just past its subtree. An object member
 // adds a key entry before its value. Sizing fills container sizes and links
 // those key entries in dictionary order without allocating a sort buffer.
+// A scalar's data is its place in the arena, or an integer of 32 bits or fewer.
 type BuildNode {
     link: u32,
     data: u32
@@ -100,7 +101,7 @@ pub fn key(mut b: Builder, s: String) {
     b.pending = Some(id)
 }
 
-fn add_node(mut b: Builder, tag: u8, size: u64) -> bool {
+fn add_node(mut b: Builder, tag: u8, size: u64, data: u32) -> bool {
     if !active_call(mut b) {
         return false
     }
@@ -147,10 +148,7 @@ fn add_node(mut b: Builder, tag: u8, size: u64) -> bool {
         list.push(mut b.nodes, BuildNode(link: 0, data: int.widen(tag)))
         return false
     }
-    list.push(
-        mut b.nodes,
-        BuildNode(link: SCALAR_SLOT + int.widen(tag), data: int.narrow(list.len(b.arena))),
-    )
+    list.push(mut b.nodes, BuildNode(link: SCALAR_SLOT + int.widen(tag), data: data))
     !bare_tag(tag)
 }
 
@@ -159,11 +157,11 @@ fn bare_tag(tag: u8) -> bool {
 }
 
 pub fn array(mut b: Builder) {
-    let _ = add_node(mut b, 0x10, 0)
+    let _ = add_node(mut b, 0x10, 0, 0)
 }
 
 pub fn object(mut b: Builder) {
-    let _ = add_node(mut b, 0x14, 0)
+    let _ = add_node(mut b, 0x14, 0, 0)
 }
 
 pub fn end(mut b: Builder) {
@@ -201,13 +199,22 @@ fn put_word(mut out: Bytes, w: u64, bits: u64) {
     }
 }
 
+fn fixed_tag(tag: u8) -> bool {
+    tag >= 3 && tag <= 8
+}
+
+fn arena_end(b: Builder) -> u32 {
+    int.narrow(list.len(b.arena))
+}
+
 fn write_fixed(mut b: Builder, tag: u8, width: u64, bits: u64) {
-    if !add_node(mut b, tag, 1 + width) {
-        return
+    let place: u32 = if width > 4 {
+        arena_end(b)
+    } else {
+        int.truncate(bits)
     }
-    list.push(mut b.arena, tag)
-    if width > 0 {
-        put_word(mut b.arena, width, bits)
+    if add_node(mut b, tag, 1 + width, place) && width > 4 {
+        list.put_word_le(mut b.arena, bits)
     }
 }
 
@@ -238,6 +245,31 @@ pub fn int(mut b: Builder, x: i64) {
     write_fixed(mut b, tag, w, int.truncate(x))
 }
 
+// Adds an integer to the open array of a builder without an error.
+fn int_element(mut b: Builder, x: i64) {
+    let tag = signed_tag(x)
+    let size: u64 = if tag >= 0x80 {
+        1
+    } else if tag == 7 {
+        9
+    } else {
+        1 + tag_width(tag - 4)
+    }
+    b.calls += 1
+    b.least += size + 1
+    if b.least + b.name_bytes > b.cap.max_bytes {
+        b.error = Some(TooLarge(b.least + b.name_bytes))
+        return
+    }
+    let mut data: u32 = int.truncate(x)
+    if tag == 7 {
+        data = arena_end(b)
+        let bits: u64 = int.truncate(x)
+        list.put_word_le(mut b.arena, bits)
+    }
+    list.push(mut b.nodes, BuildNode(link: SCALAR_SLOT + int.widen(tag), data: data))
+}
+
 pub fn uint(mut b: Builder, x: u64) {
     if x <= 0x7fffffffffffffff {
         int(mut b, int.truncate(x))
@@ -251,7 +283,8 @@ pub fn float(mut b: Builder, x: f64) {
 }
 
 pub fn time(mut b: Builder, t: std.time.Timestamp) {
-    if !add_node(mut b, 9, 13) {
+    let place = arena_end(b)
+    if !add_node(mut b, 9, 13, place) {
         return
     }
     list.push(mut b.arena, 9u8)
@@ -290,7 +323,8 @@ fn write_span(mut b: Builder, text: bool, raw: Bytes) {
     } else {
         1 + w
     }
-    if !add_node(mut b, tag, size + prefix) {
+    let place = arena_end(b)
+    if !add_node(mut b, tag, size + prefix, place) {
         return
     }
     list.push(mut b.arena, tag)
@@ -325,7 +359,22 @@ pub fn value(mut b: Builder, v: DocView) {
 fn append_value(mut b: Builder, v: DocView) {
     let tag = v.raw[v.at]
     if !is_container(tag) {
-        if add_node(mut b, tag, v.limit - v.at) {
+        let place = arena_end(b)
+        if fixed_tag(tag) {
+            let w = tag_width(
+                if tag == 3 || tag == 8 {
+                    3
+                } else {
+                    tag - 4
+                },
+            )
+            let bits: u64 = if w == 8 {
+                list.word_le(v.raw, v.at + 1)
+            } else {
+                word(v.raw, v.at + 1, w)
+            }
+            write_fixed(mut b, tag, w, bits)
+        } else if add_node(mut b, tag, v.limit - v.at, place) {
             list.append(mut b.arena, list.slice(v.raw, v.at, v.limit))
         }
         return
