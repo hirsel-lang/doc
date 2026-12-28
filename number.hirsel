@@ -65,12 +65,13 @@ pub fn instant(t: std.time.Timestamp) -> Instant {
     (std.time.unix_secs(t), std.time.subsec_nanos(t))
 }
 
-fn number_key(v: DocView) -> Num {
-    if v.raw[v.at] == 3 {
-        return num_f64(float.from_bits64(list.word_le(v.raw, v.at + 1)))
+fn number_key(raw: Bytes, pos: u64) -> Num {
+    let tag = raw[pos]
+    if tag == 3 {
+        return num_f64(float.from_bits64(list.word_le(raw, pos + 1)))
     }
-    if v.raw[v.at] == 8 {
-        return num_u64(list.word_le(v.raw, v.at + 1))
+    if tag == 8 {
+        return num_u64(list.word_le(raw, pos + 1))
     }
-    num_i64(signed(v.raw, v.at, v.raw[v.at]))
+    num_i64(signed(raw, pos, tag))
 }

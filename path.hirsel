@@ -174,65 +174,118 @@ pub fn each(v: DocView, pattern: String, visit: scoped fn(DocView)) -> Result[()
     Ok(())
 }
 
-fn matches_value(a: DocView, b: DocView, partial: bool) -> bool {
-    let ak = kind(a)
-    let bk = kind(b)
-    if (ak == Int || ak == Float) && (bk == Int || bk == Float) {
-        return number_key(a) == number_key(b)
+// Whether names have the same IDs in both documents.
+fn same_dictionary(a: DocView, b: DocView) -> bool {
+    a.dict.root == b.dict.root
+        && list.slice(a.raw, 0, a.dict.root) == list.slice(b.raw, 0, b.dict.root)
+}
+
+fn is_number(tag: u8) -> bool {
+    tag >= 3 && tag <= 8 || tag >= 0x80
+}
+
+// Compares the value of a at one span with the value of b at another.
+fn matches_value(
+    a: DocView,
+    x: (u64, u64),
+    b: DocView,
+    y: (u64, u64),
+    same_ids: bool,
+    partial: bool,
+) -> bool {
+    let at = a.raw[x.0]
+    let bt = b.raw[y.0]
+    if !is_container(bt) {
+        if is_number(at) && is_number(bt) {
+            return number_key(a.raw, x.0) == number_key(b.raw, y.0)
+        }
+        return at == bt && list.slice(a.raw, x.0, x.1) == list.slice(b.raw, y.0, y.1)
     }
-    if ak != bk {
+    let obj = bt >= 0x14
+    if !is_container(at) || (at >= 0x14) != obj {
         return false
     }
-    if !is_container(a.raw[a.at]) {
-        return list.slice(a.raw, a.at, a.limit) == list.slice(b.raw, b.at, b.limit)
+    // Equal bytes are an equal value, and every value contains itself.
+    if same_ids && list.slice(a.raw, x.0, x.1) == list.slice(b.raw, y.0, y.1) {
+        return true
     }
-    let x = contents(a)
-    let y = contents(b)
-    if !partial && x.count != y.count {
-        return false
-    }
-    for j in 0u64 .. y.count {
-        let wanted = child(b, y, j)
-        if bk == Object {
-            let Some(i) = find_name(a, x, name_at(b, y, j), false) else {
-                return false
-            }
-            if !matches_value(child(a, x, i), wanted, partial) {
-                return false
-            }
-        } else if partial {
-            let mut found = false
-            for i in 0u64 .. x.count {
-                if matches_value(child(a, x, i), wanted, true) {
-                    found = true
-                    break
-                }
-            }
-            if !found {
-                return false
-            }
-        } else if !matches_value(child(a, x, j), wanted, false) {
+    let n = result.unwrap(container(a.raw, x.0, x.1, a.dict.id_width))
+    let m = result.unwrap(container(b.raw, y.0, y.1, b.dict.id_width))
+    if !partial {
+        if n.count != m.count {
             return false
+        }
+        // Members are in name order, so equal objects pair up by position.
+        let mut start = n.children
+        let mut wanted = m.children
+        for j in 0u64 .. m.count {
+            if obj && name_at(a, n, j) != name_at(b, m, j) {
+                return false
+            }
+            let stop = n.children + word(a.raw, n.ends + j * n.width, n.width)
+            let end = m.children + word(b.raw, m.ends + j * m.width, m.width)
+            if !matches_value(a, (start, stop), b, (wanted, end), same_ids, false) {
+                return false
+            }
+            start = stop
+            wanted = end
+        }
+        return true
+    }
+    // Similar arrays tend to match in order.
+    let mut next = 0u64
+    for j in 0u64 .. m.count {
+        let wanted = span_of(b, m, j)
+        if obj {
+            let Some(i) = find_name(a, n, name_at(b, m, j), false) else {
+                return false
+            }
+            if !matches_value(a, span_of(a, n, i), b, wanted, same_ids, true) {
+                return false
+            }
+        } else {
+            let Some(i) = find_match(a, n, next, b, wanted, same_ids) else {
+                return false
+            }
+            next = i + 1
         }
     }
     true
 }
 
+// Finds an element that contains the value of b, trying those from first on
+// before the ones ahead of it.
+fn find_match(
+    a: DocView,
+    n: Container,
+    first: u64,
+    b: DocView,
+    y: (u64, u64),
+    same_ids: bool,
+) -> Option[u64] {
+    for i in first .. n.count {
+        if matches_value(a, span_of(a, n, i), b, y, same_ids, true) {
+            return Some(i)
+        }
+    }
+    for i in 0u64 .. std.order.min(first, n.count) {
+        if matches_value(a, span_of(a, n, i), b, y, same_ids, true) {
+            return Some(i)
+        }
+    }
+    None
+}
+
 pub fn equivalent(a: DocView, b: DocView) -> bool {
-    matches_value(a, b, false)
+    matches_value(a, (a.at, a.limit), b, (b.at, b.limit), same_dictionary(a, b), false)
 }
 
 pub fn contains(a: DocView, b: DocView) -> bool {
+    let same_ids = same_dictionary(a, b)
     if kind(a) == Array && !is_container(b.raw[b.at]) {
-        let n = contents(a)
-        for i in 0u64 .. n.count {
-            if matches_value(child(a, n, i), b, true) {
-                return true
-            }
-        }
-        return false
+        return find_match(a, contents(a), 0, b, (b.at, b.limit), same_ids) != None
     }
-    matches_value(a, b, true)
+    matches_value(a, (a.at, a.limit), b, (b.at, b.limit), same_ids, true)
 }
 
 // Offset must point to a value's tag in this document.

@@ -65,7 +65,7 @@ fn scalar_image(v: DocView, room: u64) -> Bytes {
             list.append(mut out, span)
         }
     } else if k == Int || k == Float {
-        let key_value = number_key(v)
+        let key_value = number_key(v.raw, v.at)
         list.reserve(mut out, 9)
         list.push(mut out, key_value.0)
         std.codec.encode_key(std.codec.key_u64(), mut out, key_value.1)
@@ -99,7 +99,7 @@ pub fn numbers(v: DocView, pattern: String) -> Result[List[Num], Capacity] {
         pattern,
         scoped fn(hit: DocView) {
             if kind(hit) == Int || kind(hit) == Float {
-                list.push(mut out, number_key(hit))
+                list.push(mut out, number_key(hit.raw, hit.at))
             }
         },
     ))
