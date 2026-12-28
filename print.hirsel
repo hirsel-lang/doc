@@ -11,46 +11,6 @@ fn write_text(mut sink: Output, text: String) {
     }
 }
 
-fn digits_out(mut sink: Output, n: u64) {
-    let mut digits: Inline[u8, 64] = [0; 64]
-    let start = int.radix_digits(n, 10, mut digits)
-    sink.size += 64 - start
-    if !sink.counting {
-        for i in start .. 64 {
-            list.push(mut sink.data, digits[i])
-        }
-    }
-}
-
-fn quoted(mut sink: Output, s: String, escape_dollar: bool) {
-    let leading = escape_dollar && string.starts_with(s, "$")
-    if !sink.counting {
-        let first = list.len(sink.data)
-        if leading {
-            list.push(mut sink.data, b'"')
-        }
-        std.json.append_quoted(mut sink.data, s)
-        if leading {
-            sink.data[first + 1] = b'$'
-        }
-        sink.size += list.len(sink.data) - first
-        return
-    }
-    sink.size += 2
-    if leading {
-        sink.size += 1
-    }
-    for c in string.as_bytes(s) {
-        if c == b'"' || c == b'\\' || c == 8 || c == 9 || c == 10 || c == 12 || c == 13 {
-            sink.size += 2
-        } else if c < 32 {
-            sink.size += 6
-        } else {
-            sink.size += 1
-        }
-    }
-}
-
 fn extended_prefix(mut sink: Output, profile: Profile, tag: String) {
     if profile == Tagged {
         write_text(mut sink, "{\"$")
@@ -67,168 +27,364 @@ fn extended_suffix(mut sink: Output, profile: Profile) {
     }
 }
 
-fn print_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), JsonError] {
-    match kind(v) {
-        Null => write_text(mut sink, "null"),
-        Bool => write_text(
+// Writes a value JSON has no form of its own for: bytes, time or a nonfinite float.
+fn extended_json(v: DocView, profile: Profile, mut sink: Output) -> Result[(), JsonError] {
+    let tag = v.raw[v.at]
+    if tag == 3 {
+        let bits: u64 = list.word_le(v.raw, v.at + 1)
+        if profile != Tagged {
+            return Error(NonFinite(v.at))
+        }
+        extended_prefix(mut sink, profile, "float")
+        write_text(
             mut sink,
-            if v.raw[v.at] == 2 {
-                "true"
+            if bits == 0x7ff0000000000000 {
+                "Infinity"
+            } else if bits == 0xfff0000000000000 {
+                "-Infinity"
             } else {
-                "false"
+                "NaN"
             },
-        ),
-        Int => {
-            if let Some(u) = as_u64(v) {
-                digits_out(mut sink, u)
-            } else {
-                let magnitude: u64 = int.wrapping_neg(int.truncate(option.unwrap(as_i64(v))))
-                write_text(mut sink, "-")
-                digits_out(mut sink, magnitude)
+        )
+    } else if tag == 9 {
+        let t = option.unwrap(as_time(v))
+        let mut ns = std.time.subsec_nanos(t)
+        let mut digits = 9u8
+        while digits > 0 && ns % 10 == 0 {
+            ns /= 10
+            digits -= 1
+        }
+        extended_prefix(mut sink, profile, "time")
+        if sink.counting {
+            sink.size += 20
+            if digits != 0 {
+                let count: u64 = int.widen(digits)
+                sink.size += count + 1
             }
+        } else {
+            let mut stamp = string.with_capacity(30)
+            result.unwrap(std.time.push_rfc3339(mut stamp, t, 0, digits))
+            write_text(mut sink, stamp)
+        }
+    } else {
+        let Some(raw) = as_bytes(v) else {
+            fail("invalid stored bytes")
+        }
+        extended_prefix(mut sink, profile, "bytes")
+        sink.size += ((list.len(raw) + 2) / 3) * 4
+        if !sink.counting {
+            std.base64.encode_bytes(mut sink.data, raw)
+        }
+    }
+    extended_suffix(mut sink, profile)
+    Ok(())
+}
+
+fn value_at(raw: Bytes, d: Dictionary, pos: u64, limit: u64) -> DocView in raw {
+    DocView(raw: view raw, dict: d, checked: true, at: pos, limit: limit)
+}
+
+fn name_span(raw: Bytes, d: Dictionary, id: u64) -> (u64, u64) {
+    (
+        d.keys + previous_end(raw, 1 + d.width, d.width, id),
+        d.keys + word(raw, 1 + d.width + id * d.width, d.width),
+    )
+}
+
+type Writer {
+    data: Bytes,
+    number: String
+}
+
+fn write_escaped(mut out: Bytes, raw: Bytes, start: u64, stop: u64, escape_dollar: bool) {
+    let Some(s) = string.view_utf8(list.slice(raw, start, stop)) else {
+        fail("invalid stored string")
+    }
+    if escape_dollar && string.starts_with(s, "$") {
+        let first = list.len(out)
+        list.push(mut out, b'"')
+        std.json.append_quoted(mut out, s)
+        out[first + 1] = b'$'
+    } else {
+        std.json.append_quoted(mut out, s)
+    }
+}
+
+fn write_extended(v: DocView, profile: Profile, mut out: Bytes) -> Result[(), JsonError] {
+    let mut sink = Output(data: core.replace(mut out, list.new()), size: 0, counting: false)
+    let written = extended_json(v, profile, mut sink)
+    let Output(data: take data, ..) = take sink
+    out = take data
+    take written
+}
+
+fn write_children(
+    raw: Bytes,
+    d: Dictionary,
+    pos: u64,
+    limit: u64,
+    profile: Profile,
+    mut w: Writer,
+) -> Result[(), JsonError] {
+    let n = result.unwrap(container(raw, pos, limit, d.id_width))
+    let obj = raw[pos] >= 0x14
+    list.push(
+        mut w.data,
+        if obj {
+            b'{'
+        } else {
+            b'['
         },
-        Float => {
-            let bits: u64 = list.word_le(v.raw, v.at + 1)
-            let x = float.from_bits64(bits)
+    )
+    let mut id_slot = n.ids
+    let mut end_slot = n.ends
+    let mut start = n.children
+    while end_slot < n.children {
+        if start != n.children {
+            list.push(mut w.data, b',')
+        }
+        if obj {
+            let id = word(raw, id_slot, d.id_width)
+            id_slot += d.id_width
+            let (from, to) = name_span(raw, d, id)
+            write_escaped(mut w.data, raw, from, to, profile == Tagged)
+            list.push(mut w.data, b':')
+        }
+        let stop = n.children + word(raw, end_slot, n.width)
+        write_value(raw, d, start, stop, profile, mut w)?
+        start = stop
+        end_slot += n.width
+    }
+    list.push(
+        mut w.data,
+        if obj {
+            b'}'
+        } else {
+            b']'
+        },
+    )
+    Ok(())
+}
+
+fn write_value(
+    raw: Bytes,
+    d: Dictionary,
+    pos: u64,
+    limit: u64,
+    profile: Profile,
+    mut w: Writer,
+) -> Result[(), JsonError] {
+    let tag = raw[pos]
+    if tag >= 0x40 && tag < 0x80 {
+        write_escaped(mut w.data, raw, pos + 1, limit, false)
+    } else if tag >= 0x80 || tag >= 4 && tag <= 7 {
+        let x = signed(raw, pos, tag)
+        bytebuf.write(mut w.data, "\(x)")
+    } else if is_container(tag) {
+        return write_children(raw, d, pos, limit, profile, mut w)
+    } else if tag <= 2 {
+        list.append(
+            mut w.data,
+            if tag == 0 {
+                b"null"
+            } else if tag == 1 {
+                b"false"
+            } else {
+                b"true"
+            },
+        )
+    } else if tag == 8 {
+        let x: u64 = list.word_le(raw, pos + 1)
+        bytebuf.write(mut w.data, "\(x)")
+    } else if tag >= 10 && tag <= 12 {
+        write_escaped(mut w.data, raw, pos + 1 + tag_width(tag - 10), limit, false)
+    } else {
+        if tag == 3 {
+            let x = float.from_bits64(list.word_le(raw, pos + 1))
             if float.is_finite(x) {
-                float.write_json_f64(
-                    mut sink,
-                    x,
-                    scoped fn(mut out: Output, piece: String) {
-                        write_text(mut out, piece)
-                    },
-                    scoped fn(mut out: Output, n: u64) {
-                        digits_out(mut out, n)
-                    },
-                )
-            } else {
-                if profile != Tagged {
-                    return Error(NonFinite(v.at))
-                }
-                extended_prefix(mut sink, profile, "float")
-                write_text(
-                    mut sink,
-                    if bits == 0x7ff0000000000000 {
-                        "Infinity"
-                    } else if bits == 0xfff0000000000000 {
-                        "-Infinity"
-                    } else {
-                        "NaN"
-                    },
-                )
-                extended_suffix(mut sink, profile)
+                string.clear(mut w.number)
+                float.push_json_f64(mut w.number, x)
+                list.append(mut w.data, string.as_bytes(w.number))
+                return Ok(())
             }
-        },
-        String => {
-            let Some(s) = as_string(v) else {
-                fail("invalid stored string")
-            }
-            quoted(mut sink, s, false)
-        },
-        Bytes => {
-            let Some(raw) = as_bytes(v) else {
-                fail("invalid stored bytes")
-            }
-            extended_prefix(mut sink, profile, "bytes")
-            sink.size += ((list.len(raw) + 2) / 3) * 4
-            if !sink.counting {
-                std.base64.encode_bytes(mut sink.data, raw)
-            }
-            extended_suffix(mut sink, profile)
-        },
-        Time => {
-            let t = option.unwrap(as_time(v))
-            let mut ns = std.time.subsec_nanos(t)
-            let mut digits = 9u8
-            while digits > 0 && ns % 10 == 0 {
-                ns /= 10
-                digits -= 1
-            }
-            extended_prefix(mut sink, profile, "time")
-            if sink.counting {
-                sink.size += 20
-                if digits != 0 {
-                    let count: u64 = int.widen(digits)
-                    sink.size += count + 1
-                }
-            } else {
-                let mut stamp = string.with_capacity(30)
-                result.unwrap(std.time.push_rfc3339(mut stamp, t, 0, digits))
-                write_text(mut sink, stamp)
-            }
-            extended_suffix(mut sink, profile)
-        },
-        doc.Array | doc.Object => {
-            let obj = kind(v) == Object
-            let n = contents(v)
-            write_text(
-                mut sink,
-                if obj {
-                    "{"
-                } else {
-                    "["
-                },
-            )
-            for i in 0u64 .. n.count {
-                if i != 0 {
-                    write_text(mut sink, ",")
-                }
-                if obj {
-                    let Some(s) = string.view_utf8(name_at(v, n, i)) else {
-                        fail("invalid stored key")
-                    }
-                    quoted(mut sink, s, profile == Tagged)
-                    write_text(mut sink, ":")
-                }
-                print_json(child(v, n, i), profile, mut sink)?
-            }
-            write_text(
-                mut sink,
-                if obj {
-                    "}"
-                } else {
-                    "]"
-                },
-            )
-        },
+        }
+        return write_extended(value_at(raw, d, pos, limit), profile, mut w.data)
     }
     Ok(())
 }
 
-fn check_interop(v: DocView) -> Result[(), JsonError] {
-    match kind(v) {
-        Float => {
-            let bits: u64 = list.word_le(v.raw, v.at + 1)
-            if !float.is_finite(float.from_bits64(bits)) {
-                return Error(NonFinite(v.at))
+fn decimal_size(n: u64) -> u64 {
+    let mut size = 1u64
+    let mut rest = n
+    while rest >= 10000 {
+        rest /= 10000
+        size += 4
+    }
+    if rest >= 1000 {
+        size + 3
+    } else if rest >= 100 {
+        size + 2
+    } else if rest >= 10 {
+        size + 1
+    } else {
+        size
+    }
+}
+
+fn quoted_size(raw: Bytes, start: u64, stop: u64) -> u64 {
+    let mut size = stop - start + 2
+    let mut i = start
+    while i < stop {
+        if stop - i >= 16 {
+            let v: Simd[u8, 16] = list.lanes(raw, i)
+            let escapes = simd.lt(v, simd.splat(32u8))
+                | simd.eq(v, simd.splat(b'"'))
+                | simd.eq(v, simd.splat(b'\\'))
+            let mask = simd.bitmask(escapes)
+            if mask == 0 {
+                i += 16
+                continue
             }
-        },
-        Object | Array => {
-            let n = contents(v)
-            for i in 0u64 .. n.count {
-                check_interop(child(v, n, i))?
+            i += int.widen(int.trailing_zeros(mask))
+        }
+        let c = raw[i]
+        if c == b'"' || c == b'\\' {
+            size += 1
+        } else if c < 32 {
+            size += if c == 8 || c == 9 || c == 10 || c == 12 || c == 13 {
+                1
+            } else {
+                5
             }
-        },
-        doc.Null | doc.Bool | doc.Int | doc.Time | doc.String | doc.Bytes => (),
+        }
+        i += 1
+    }
+    size
+}
+
+fn measure_value(
+    raw: Bytes,
+    d: Dictionary,
+    pos: u64,
+    limit: u64,
+    profile: Profile,
+    mut size: u64,
+) -> Result[(), JsonError] {
+    let tag = raw[pos]
+    if tag >= 0x40 && tag < 0x80 {
+        size += quoted_size(raw, pos + 1, limit)
+    } else if tag >= 0x80 || tag >= 4 && tag <= 7 {
+        let x = signed(raw, pos, tag)
+        size += if x < 0 {
+            1 + decimal_size(int.wrapping_neg(int.truncate(x)))
+        } else {
+            decimal_size(int.truncate(x))
+        }
+    } else if is_container(tag) {
+        let n = result.unwrap(container(raw, pos, limit, d.id_width))
+        size += 2 + n.count + int.saturating_sub(n.count, 1)
+        if tag < 0x14 {
+            size -= n.count
+        }
+        let mut id_slot = n.ids
+        let mut end_slot = n.ends
+        let mut start = n.children
+        while end_slot < n.children {
+            if tag >= 0x14 {
+                let (from, to) = name_span(raw, d, word(raw, id_slot, d.id_width))
+                id_slot += d.id_width
+                size += quoted_size(raw, from, to)
+                if profile == Tagged && from < to && raw[from] == b'$' {
+                    size += 1
+                }
+            }
+            let stop = n.children + word(raw, end_slot, n.width)
+            measure_value(raw, d, start, stop, profile, mut size)?
+            start = stop
+            end_slot += n.width
+        }
+    } else if tag <= 2 {
+        size += if tag == 1 {
+            5
+        } else {
+            4
+        }
+    } else if tag == 8 {
+        size += decimal_size(list.word_le(raw, pos + 1))
+    } else if tag >= 10 && tag <= 12 {
+        size += quoted_size(raw, pos + 1 + tag_width(tag - 10), limit)
+    } else {
+        if tag == 3 {
+            let x = float.from_bits64(list.word_le(raw, pos + 1))
+            if float.is_finite(x) {
+                float.write_json_f64(
+                    mut size,
+                    x,
+                    scoped fn(mut n: u64, piece: String) {
+                        n += string.byte_len(piece)
+                    },
+                    scoped fn(mut n: u64, digits: u64) {
+                        n += decimal_size(digits)
+                    },
+                )
+                return Ok(())
+            }
+        }
+        let mut sink = Output(data: list.new(), size: 0, counting: true)
+        extended_json(value_at(raw, d, pos, limit), profile, mut sink)?
+        size += sink.size
     }
     Ok(())
+}
+
+// The first float without an Interop form.
+fn nonfinite_at(raw: Bytes, d: Dictionary, pos: u64, limit: u64) -> Option[u64] {
+    let tag = raw[pos]
+    if tag == 3 {
+        let bits: u64 = list.word_le(raw, pos + 1)
+        return if float.is_finite(float.from_bits64(bits)) {
+            None
+        } else {
+            Some(pos)
+        }
+    }
+    if !is_container(tag) {
+        return None
+    }
+    let n = result.unwrap(container(raw, pos, limit, d.id_width))
+    let mut end_slot = n.ends
+    let mut start = n.children
+    while end_slot < n.children {
+        let stop = n.children + word(raw, end_slot, n.width)
+        let child_tag = raw[start]
+        if child_tag == 3 || is_container(child_tag) {
+            if let Some(at) = nonfinite_at(raw, d, start, stop) {
+                return Some(at)
+            }
+        }
+        start = stop
+        end_slot += n.width
+    }
+    None
 }
 
 pub fn json_length(v: DocView, profile: Profile) -> Result[u64, JsonError] {
-    let mut sink = Output(data: list.new(), size: 0, counting: true)
-    print_json(v, profile, mut sink)?
-    Ok(sink.size)
+    let mut size = 0u64
+    measure_value(v.raw, v.dict, v.at, v.limit, profile, mut size)?
+    Ok(size)
 }
 
 pub fn to_json(v: DocView, profile: Profile, mut out: Bytes) -> Result[(), JsonError] {
     // Find non-finite Interop values before growing or writing the caller's buffer.
     if profile == Interop {
-        check_interop(v)?
+        if let Some(at) = nonfinite_at(v.raw, v.dict, v.at, v.limit) {
+            return Error(NonFinite(at))
+        }
     }
     let first = list.len(out)
-    let mut sink = Output(data: core.replace(mut out, list.new()), size: 0, counting: false)
-    let written = print_json(v, profile, mut sink)
-    let Output(data: take data, ..) = take sink
+    let mut w = Writer(data: core.replace(mut out, list.new()), number: string.new())
+    let written = write_value(v.raw, v.dict, v.at, v.limit, profile, mut w)
+    let Writer(data: take data, ..) = take w
     out = take data
     if let Error(take e) = take written {
         list.truncate(mut out, first)
