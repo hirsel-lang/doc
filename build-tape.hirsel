@@ -264,6 +264,28 @@ fn measure_tape(
     Ok(node_size(nodes[0], arena, source))
 }
 
+// The offset width of a container of this size. A width that is too narrow
+// leaves a payload it can't address.
+fn container_width(size: u64, count: u64, id_width: u64) -> u64 {
+    let mut w = 1u64
+    while w < 4 && width_for(std.order.max(count, size - 1 - w - count * (w + id_width))) > w {
+        w *= 2
+    }
+    w
+}
+
+fn set_word(mut out: Bytes, pos: u64, w: u64, bits: u64) {
+    if w == 1 {
+        out[pos] = int.truncate(bits)
+    } else if w == 2 {
+        let x: u16 = int.truncate(bits)
+        list.set_word_le(mut out, pos, x)
+    } else {
+        let x: u32 = int.truncate(bits)
+        list.set_word_le(mut out, pos, x)
+    }
+}
+
 fn emit_tape(
     nodes: List[BuildNode],
     arena: Bytes,
@@ -299,49 +321,59 @@ fn emit_tape(
         }
         return
     }
-    let l = layout(nodes, arena, source, i)
+    let obj = key_slot(nodes[i + 1])
+    let stop: u64 = int.widen(n.link)
+    let mut first = i + 1
+    let mut count = 0u64
+    let mut slot = first
+    while slot < stop {
+        if obj {
+            if nodes[slot].link < nodes[first].link {
+                first = slot
+            }
+            slot += 1
+        }
+        count += 1
+        slot = next_slot(nodes, slot)
+    }
+    let id_width = if obj {
+        wi
+    } else {
+        0
+    }
+    let w = container_width(int.widen(n.data), count, id_width)
     list.push(
         mut out,
         (
-            if l.obj {
+            if obj {
                 0x14u8
             } else {
                 0x10u8
             }
         )
-            + width_code(l.w),
+            + width_code(w),
     )
-    put_word(mut out, l.w, l.count)
-    if l.obj {
-        let mut k = l.first
-        for _ in 0u64 .. l.count {
+    put_word(mut out, w, count)
+    if obj {
+        let mut k = first
+        for _ in 0u64 .. count {
             put_word(mut out, wi, int.widen(nodes[k].link - MEMBER_SLOT))
             k = int.widen(nodes[k].data)
         }
     }
-    for pass in 0u64 .. 2 {
-        let mut offset = 0u64
-        let mut k = l.first
-        for _ in 0u64 .. l.count {
-            let child_pos = k
-                + (
-                    if l.obj {
-                        1u64
-                    } else {
-                        0u64
-                    }
-                )
-            if pass == 0 {
-                offset += node_size(nodes[child_pos], arena, source)
-                put_word(mut out, l.w, offset)
-            } else {
-                emit_tape(nodes, arena, source, wi, child_pos, mut out)
-            }
-            k = if l.obj {
-                int.widen(nodes[k].data)
-            } else {
-                next_slot(nodes, k)
-            }
+    let mut end_slot = list.len(out)
+    list.fill(mut out, count * w, 0u8)
+    let children = list.len(out)
+    let mut k = first
+    for _ in 0u64 .. count {
+        if obj {
+            emit_tape(nodes, arena, source, wi, k + 1, mut out)
+            k = int.widen(nodes[k].data)
+        } else {
+            emit_tape(nodes, arena, source, wi, k, mut out)
+            k = next_slot(nodes, k)
         }
+        set_word(mut out, end_slot, w, list.len(out) - children)
+        end_slot += w
     }
 }

@@ -54,21 +54,23 @@ fn quoted_span(s: String, mut pos: u64) -> Result[QuotedSpan, JsonError] {
     let raw = string.as_bytes(s)
     let mut escaped = false
     while pos < list.len(raw) {
+        pos = std.json_scan.next_quote_escape(raw, pos, list.len(raw))
+        if pos == list.len(raw) {
+            break
+        }
         let c = raw[pos]
         pos += 1
         if c == b'"' {
             return Ok(QuotedSpan(start: start, stop: pos - 1, escaped: escaped))
         }
-        if c < 32 {
+        if c != b'\\' {
             return Error(Json(Syntax(pos - 1)))
         }
-        if c == b'\\' {
-            if pos == list.len(raw) {
-                break
-            }
-            escaped = true
-            pos += 1
+        if pos == list.len(raw) {
+            break
         }
+        escaped = true
+        pos += 1
     }
     Error(Json(Syntax(pos)))
 }
@@ -121,9 +123,43 @@ fn plain_integer(raw: Bytes, start: u64, stop: u64) -> bool {
     true
 }
 
+// Reads an integer of up to 18 digits, or steps over the digits it starts with.
+fn short_integer(raw: Bytes, mut pos: u64) -> Option[i64] {
+    let negative = raw[pos] == b'-'
+    if negative {
+        pos += 1
+    }
+    let start = pos
+    let mut n = 0i64
+    while pos < list.len(raw) && pos - start < 18 && int.is_ascii_digit(raw[pos]) {
+        n = n * 10 + int.widen(raw[pos] - b'0')
+        pos += 1
+    }
+    if pos == start || raw[start] == b'0' && pos - start > 1 {
+        return None
+    }
+    if pos < list.len(raw) {
+        let c = raw[pos]
+        if c == b'.' || c == b'e' || c == b'E' || c == b'-' || c == b'+' || int.is_ascii_digit(c) {
+            return None
+        }
+    }
+    Some(
+        if negative {
+            -n
+        } else {
+            n
+        },
+    )
+}
+
 fn json_number(mut state: Ingest, s: String) -> Result[(), JsonError] {
     let start = state.pos
     let raw = string.as_bytes(s)
+    if let Some(n) = short_integer(raw, mut state.pos) {
+        int(mut state.b, n)
+        return Ok(())
+    }
     let mut plain = true
     while state.pos < list.len(raw) {
         let c = raw[state.pos]
