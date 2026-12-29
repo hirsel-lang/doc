@@ -1331,9 +1331,21 @@ fn d13_merge_rfc7396_appendix_a() -> Result[(), ()] {
 }
 
 fn gen_key(mut s: std.prop.Source) -> String {
-    let pick = std.prop.below(mut s, 8)
+    let pick = std.prop.below(mut s, 12)
     if pick == 0 {
         return string.from("a")
+    }
+    if pick == 8 {
+        return string.from("a\0")
+    }
+    if pick == 9 {
+        return string.from("longname")
+    }
+    if pick == 10 {
+        return string.from("longname-1")
+    }
+    if pick == 11 {
+        return string.from("longname-2")
     }
     if pick == 1 {
         return string.from("b")
@@ -1482,7 +1494,7 @@ fn collect_pointers(
             }
         },
         Fields(ms) => {
-            for extra in ["/a", "/b", "/a~1b", "/m~0n"] {
+            for extra in ["/a", "/b", "/a~1b", "/m~0n", "/longname-1", "/longname-2"] {
                 let mut candidate = string.from(prefix)
                 string.push(mut candidate, extra)
                 list.push(mut targets, take candidate)
@@ -1570,17 +1582,72 @@ fn gen_op(
     Fields(take ms)
 }
 
+// Some documents have about as many names as a one-byte ID can number.
+fn gen_document(mut s: std.prop.Source) -> Tree {
+    let inner = gen_tree(mut s, 3)
+    if std.prop.below(mut s, 6) != 0 {
+        return take inner
+    }
+    let mut wide: List[(String, Tree)] = list.new()
+    for i in 0u64 .. 250 + std.prop.below(mut s, 10) {
+        list.push(mut wide, (string.from("k\(i)"), Items(list.new())))
+    }
+    let mut fields: List[(String, Tree)] = list.new()
+    list.push(mut fields, (string.from("a"), take inner))
+    list.push(mut fields, (string.from("wide"), Fields(take wide)))
+    Fields(take fields)
+}
+
+// MergePatch as RFC 7396 section 2 defines it.
+fn tree_merge(target: Option[Tree], patch: Tree) -> Tree {
+    let Fields(changes) = patch else {
+        return tree_clone(patch)
+    }
+    let mut kept: List[(String, Tree)] = list.new()
+    if let Some(Fields(ms)) = target {
+        for m in ms {
+            list.push(mut kept, (string.from(m.0), tree_clone(m.1)))
+        }
+    }
+    for change in changes {
+        let found = tree_field(kept, change.0)
+        let mut previous: Option[Tree] = None
+        if let Some(i) = found {
+            let (_, take old) = std.list.remove(mut kept, i)
+            previous = Some(take old)
+        }
+        if let Nil = change.1 {
+            continue
+        }
+        list.push(mut kept, (string.from(change.0), tree_merge(previous, change.1)))
+    }
+    Fields(take kept)
+}
+
+fn gen_merge_case() -> std.prop.Gen[(Tree, Tree)] {
+    std.prop.make(
+        fn(mut s: std.prop.Source) -> (Tree, Tree) {
+            let base = gen_document(mut s)
+            let changes = gen_document(mut s)
+            (take base, take changes)
+        },
+        fn(_pair: (Tree, Tree), mut out: String) {
+            string.push(mut out, "merge_case")
+        },
+    )
+}
+
 fn gen_patch_case() -> std.prop.Gen[(Tree, Tree)] {
     std.prop.make(
         fn(mut s: std.prop.Source) -> (Tree, Tree) {
-            let base = gen_tree(mut s, 2)
+            let base = gen_document(mut s)
             if std.prop.below(mut s, 25) == 0 {
                 return (take base, Fields(list.new()))
             }
             let mut existing: List[String] = list.new()
             let mut targets: List[String] = list.new()
             collect_pointers(base, "", mut existing, mut targets)
-            let len = std.prop.below(mut s, 6)
+            let len = std.prop.below(mut s, 12)
             let mut ops: List[Tree] = list.with_capacity(len)
             for _ in 0u64 .. len {
                 list.push(mut ops, gen_op(mut s, base, existing, targets))
@@ -1625,10 +1692,24 @@ fn d13_patch_model_laws() -> Result[(), ()] {
     if !patch_case("{\"a\":1}", "[{\"op\":\"add\",\"path\":\"/b\",\"value\":2},42]", None) {
         fail("non-object op element must fail at its exact index")
     }
+    if !patch_case(
+        "{\"a\":{\"b\":{\"c\":1}}}",
+        "[{\"op\":\"add\",\"path\":\"/a/b/d\",\"value\":2},{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/e\"},{\"op\":\"replace\",\"path\":\"/e/b/c\",\"value\":3},{\"op\":\"remove\",\"path\":\"/a/b/d\"}]",
+        Some("{\"a\":{\"b\":{\"c\":1}},\"e\":{\"b\":{\"c\":3,\"d\":2}}}"),
+    ) {
+        fail("an edited container and its copy must change separately")
+    }
+    if !patch_case(
+        "{\"longname-1\":1,\"longname-3\":3}",
+        "[{\"op\":\"add\",\"path\":\"/longname-2\",\"value\":2},{\"op\":\"replace\",\"path\":\"/longname-3\",\"value\":4},{\"op\":\"add\",\"path\":\"/longname\",\"value\":0}]",
+        Some("{\"longname\":0,\"longname-1\":1,\"longname-2\":2,\"longname-3\":4}"),
+    ) {
+        fail("names with the same first eight bytes must stay distinct")
+    }
     let mut cfg = std.prop.config()
     cfg.seed = 0x5061746368
-    cfg.cases = 160
-    cfg.case_bytes = 1048576
+    cfg.cases = 400
+    cfg.case_bytes = 4194304
     std.prop.check(
         cfg,
         gen_patch_case(),
@@ -1636,6 +1717,22 @@ fn d13_patch_model_laws() -> Result[(), ()] {
             let base = tree_to_doc(pair.0)
             let ops = tree_to_doc(pair.1)
             let _ = verify_patch_against_model(base, ops)?
+            Ok(())
+        },
+    )?
+    std.prop.check(
+        cfg,
+        gen_merge_case(),
+        fn(pair: (Tree, Tree)) -> Result[(), String] {
+            let base = tree_to_doc(pair.0)
+            let changes = tree_to_doc(pair.1)
+            let Ok(take merged) = doc.merged(doc.root(base), doc.root(changes), doc.limits()) else {
+                return Error("merge refused")
+            }
+            let wanted = tree_to_doc(tree_merge(Some(tree_clone(pair.0)), pair.1))
+            if doc.canonical(merged) != doc.canonical(wanted) {
+                return Error("merge differed from the RFC's definition")
+            }
             Ok(())
         },
     )

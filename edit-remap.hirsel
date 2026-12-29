@@ -1,119 +1,338 @@
 // An edited object can introduce a dictionary name or remove its last use.
-// Collect reachable names, size the shared subtrees with the new ID width,
-// then emit the expanded document into one exactly sized buffer.
-//
-// A subtree of a source document holds nothing from outside it, so each one
-// is walked with a single view. Only references from the overlay are shared.
-type EditNames {
-    ids: Map[String, u32],
-    // Per source, the new ID of each of its dictionary's reachable names.
-    from_source: List[List[u32]],
+// Survey the reachable names and the sizes under the base's ID width, number
+// the names in order, then emit the tree into one exactly sized buffer. Sizes
+// are measured again only when the new dictionary needs another ID width. An
+// edit which cannot change the names keeps the base dictionary.
+type Extent {
+    size: u64,
+    width: u32,
+    height: u32,
+    // This container's run of `widths`.
+    first: u32,
+    last: u32
+}
+
+type Survey {
+    // By draft name: NO_NODE until it is reached, and at the end its new ID.
+    ids: List[u32],
+    // By edited container.
+    extents: List[Extent],
+    id_width: u64,
+    // Whether the sizes hold for this ID width.
+    sized: bool,
+    // Container widths of the subtrees whose IDs change width, in preorder.
+    widths: Bytes,
+    // How a source's subtrees are copied, by source.
+    modes: Bytes,
+    // The objects reached outside edited containers. One may repeat.
+    objects: List[IdRun]
+}
+
+// Where a source object's IDs are.
+type IdRun {
+    source: u32,
+    at: u32,
+    count: u32
+}
+
+// The bytes which the output copies: the base's and the draft's own, with new IDs.
+scoped type Images {
+    base: View[Bytes],
+    data: View[Bytes]
+}
+
+const KEEP: u8 = 0
+
+const RELABEL: u8 = 1
+
+const RESIZE: u8 = 2
+
+const TOO_DEEP: u64 = 0xffffffffffffffff
+
+// Neighbouring names' text, in the base dictionary or the added names.
+type TextRun {
+    start: u64,
+    stop: u64,
+    added: bool
+}
+
+// The new dictionary: where each name's text ends, and the text.
+type Names {
+    ends: List[u32],
+    runs: List[TextRun],
     bytes_used: u64
 }
 
-type Resized {
-    size: u64,
-    // An overlay container's own width, or where a source subtree's widths start.
-    width: u64
+// A container already known to be valid.
+fn frame(raw: Bytes, pos: u64, wi: u64) -> Container {
+    let tag = raw[pos]
+    let w = tag_width(tag & 3)
+    let n = word(raw, pos + 1, w)
+    let ids = pos + 1 + w
+    let ends = if tag >= 0x14 {
+        ids + n * wi
+    } else {
+        ids
+    }
+    Container(count: n, width: w, ids: ids, ends: ends, children: ends + n * w)
 }
 
-fn intern_edit_key(mut names: EditNames, name: String) -> u32 {
-    if let Some(id) = map.get(names.ids, name) {
-        return id
-    }
-    let id: u32 = int.narrow(map.len(names.ids))
-    map.insert(mut names.ids, string.from(name), id)
-    names.bytes_used += string.byte_len(name)
-    id
+// Whether a value already known to be valid is a container.
+fn holds(tag: u8) -> bool {
+    tag & 0xf8 == 0x10
 }
 
-fn collect_source(
-    raw: Bytes,
-    dict: Dictionary,
-    src: u64,
-    pos: u64,
-    limit: u64,
-    depth: u64,
-    cap: Limits,
-    mut names: EditNames,
-) -> Result[u64, EditError] {
-    if !is_container(raw[pos]) {
-        return Ok(0)
+fn note_object(mut s: Survey, source: u32, n: Container) {
+    if n.ids != n.ends {
+        list.push(
+            mut s.objects,
+            IdRun(source: source, at: int.narrow(n.ids), count: int.narrow(n.count)),
+        )
     }
-    if depth >= cap.depth {
-        return Error(Limit(Depth))
+}
+
+// Marks a base subtree's names and returns how many containers deep it is.
+fn survey_base(raw: Bytes, wi: u64, pos: u64, room: u64, mut s: Survey) -> u64 {
+    if room == 0 {
+        return TOO_DEEP
     }
-    let n = result.unwrap(container(raw, pos, limit, dict.id_width))
-    let obj = raw[pos] >= 0x14
+    let n = frame(raw, pos, wi)
+    note_object(mut s, 0, n)
+    if wi == 1 {
+        for id in list.slice(raw, n.ids, n.ends) {
+            s.ids[int.widen(id)] = 0
+        }
+    } else if n.ids != n.ends {
+        for i in 0u64 .. n.count {
+            s.ids[word(raw, n.ids + i * wi, wi)] = 0
+        }
+    }
     let mut height = 1u64
     let mut start = n.children
-    for i in 0u64 .. n.count {
-        if obj {
-            let id = word(raw, n.ids + i * dict.id_width, dict.id_width)
-            if names.from_source[src][id] == NO_NODE {
-                let (from, to) = name_span(raw, dict, id)
-                let name = option.unwrap(string.view_utf8(list.slice(raw, from, to)))
-                let fresh = intern_edit_key(mut names, name)
-                names.from_source[src][id] = fresh
+    let mut slot = n.ends
+    while slot < n.children {
+        if holds(raw[start]) {
+            let inner = survey_base(raw, wi, start, room - 1, mut s)
+            if inner == TOO_DEEP {
+                return TOO_DEEP
             }
-            if names.bytes_used > cap.max_bytes {
-                return Error(Limit(TooLarge(names.bytes_used)))
-            }
-        }
-        let stop = n.children + word(raw, n.ends + i * n.width, n.width)
-        if is_container(raw[start]) {
-            let inner = collect_source(raw, dict, src, start, stop, depth + 1, cap, mut names)?
             height = std.order.max(height, inner + 1)
         }
-        start = stop
+        start = n.children + word(raw, slot, n.width)
+        slot += n.width
     }
-    Ok(height)
+    height
 }
 
-// Returns how many containers deep the subtree is.
-fn collect_names(
-    d: Draft,
-    r: Ref,
-    depth: u64,
-    mut heights: Map[Ref, u64],
-    mut names: EditNames,
-) -> Result[u64, EditError] {
-    if let Some(height) = map.get(heights, r) {
-        if depth + height > d.cap.depth {
-            return Error(Limit(Depth))
-        }
-        return Ok(height)
+fn survey_source(d: Draft, source: u32, pos: u64, room: u64, mut s: Survey) -> u64 {
+    if room == 0 {
+        return TOO_DEEP
     }
-    let mut height = 0u64
-    if r.0 != OVERLAY {
-        let v = borrowed(d, r)
-        if !is_container(v.raw[v.at]) {
-            return Ok(0)
+    let raw = view d.data
+    let from = view d.sources[int.widen(source) - 1]
+    let n = frame(raw, pos, from.id_width)
+    note_object(mut s, source, n)
+    if n.ids != n.ends {
+        for i in 0u64 .. n.count {
+            let id = word(raw, n.ids + i * from.id_width, from.id_width)
+            s.ids[int.widen(from.names[id])] = 0
         }
-        let src: u64 = int.widen(r.0)
-        if list.len(names.from_source[src]) == 0 {
-            list.fill(mut names.from_source[src], v.dict.count, NO_NODE)
-        }
-        height = collect_source(v.raw, v.dict, src, v.at, v.limit, depth, d.cap, mut names)?
-    } else {
-        if depth >= d.cap.depth {
-            return Error(Limit(Depth))
-        }
-        let m = view d.edits[int.widen(r.1)]
-        height = 1
-        for i in 0u64 .. list.len(m.refs) {
-            if m.obj {
-                let _ = intern_edit_key(mut names, m.keys[i])
-                if names.bytes_used > d.cap.max_bytes {
-                    return Error(Limit(TooLarge(names.bytes_used)))
-                }
+    }
+    let mut height = 1u64
+    let mut start = n.children
+    let mut slot = n.ends
+    while slot < n.children {
+        if holds(raw[start]) {
+            let inner = survey_source(d, source, start, room - 1, mut s)
+            if inner == TOO_DEEP {
+                return TOO_DEEP
             }
-            let inner = collect_names(d, m.refs[i], depth + 1, mut heights, mut names)?
             height = std.order.max(height, inner + 1)
         }
+        start = n.children + word(raw, slot, n.width)
+        slot += n.width
     }
-    map.insert(mut heights, r, height)
-    Ok(height)
+    height
+}
+
+fn survey_slot(d: Draft, m: Slot, room: u64, mut s: Survey) -> u64 {
+    let at: u64 = int.widen(m.at)
+    if m.source == EDITED {
+        return survey_node(d, at, room, mut s)
+    }
+    if m.source == 0 {
+        if !holds(d.raw[at]) {
+            return 0
+        }
+        return survey_base(d.raw, d.dict.id_width, at, room, mut s)
+    }
+    if !holds(d.data[at]) {
+        return 0
+    }
+    s.sized = s.sized && d.sources[int.widen(m.source) - 1].id_width == s.id_width
+    survey_source(d, m.source, at, room, mut s)
+}
+
+fn survey_node(d: Draft, at: u64, room: u64, mut s: Survey) -> u64 {
+    let known: u64 = int.widen(s.extents[at].height)
+    if known > room || room == 0 {
+        return TOO_DEEP
+    }
+    if known != 0 {
+        return known
+    }
+    let node = view d.nodes[at]
+    let mut height = 1u64
+    let mut payload = 0u64
+    for m in node.slots {
+        if node.obj {
+            s.ids[int.widen(m.name)] = 0
+        }
+        let inner = survey_slot(d, m, room - 1, mut s)
+        if inner == TOO_DEEP {
+            return TOO_DEEP
+        }
+        height = std.order.max(height, inner + 1)
+        payload += slot_size(s, m)
+    }
+    let count = list.len(node.slots)
+    let w = width_for(std.order.max(payload, count))
+    let mut size = 1 + w + count * w + payload
+    if node.obj {
+        size += count * s.id_width
+    }
+    s.extents[
+        at
+    ] = Extent(size: size, width: int.narrow(w), height: int.narrow(height), first: 0, last: 0)
+    height
+}
+
+fn slot_size(s: Survey, m: Slot) -> u64 {
+    if m.source == EDITED {
+        s.extents[int.widen(m.at)].size
+    } else {
+        int.widen(m.size)
+    }
+}
+
+// Added names in dictionary order, without repeats. `same_as` holds the one
+// which stands for each.
+fn order_added(d: Draft, mut same_as: List[u32]) -> List[u32] {
+    let base: u32 = int.narrow(d.dict.count)
+    let mut order: List[u32] = list.with_capacity(list.len(d.added))
+    for i in 0u64 .. list.len(d.added) {
+        list.push(mut order, int.narrow(d.dict.count + i))
+    }
+    list.sort(
+        mut order,
+        fn(a: u32, b: u32) -> Order {
+            let x = d.added[int.widen(a - base)].before
+            let y = d.added[int.widen(b - base)].before
+            if x != y {
+                return std.order.compare(x, y)
+            }
+            list.compare_bytes(text_of(d, a), text_of(d, b))
+        },
+    )
+    list.append(mut same_as, order)
+    let mut distinct: List[u32] = list.with_capacity(list.len(order))
+    let mut last = NO_NODE
+    for name in order {
+        if last == NO_NODE || text_of(d, last) != text_of(d, name) {
+            last = name
+            list.push(mut distinct, name)
+        }
+        same_as[int.widen(name - base)] = last
+    }
+    take distinct
+}
+
+// Notes the base text from `start` to `stop`, unless it is empty.
+fn close_run(mut names: Names, start: u64, stop: u64) {
+    if start != stop {
+        list.push(mut names.runs, TextRun(start: start, stop: stop, added: false))
+    }
+}
+
+// How many base names precede the next added one.
+fn due_after(d: Draft, added: List[u32], next: u64) -> u64 {
+    if next == list.len(added) {
+        return UNNAMED
+    }
+    int.widen(d.added[int.widen(added[next]) - d.dict.count].before)
+}
+
+// Gives each reached name its new ID.
+fn number_names(d: Draft, mut s: Survey) -> Names {
+    let base = d.dict.count
+    let mut same_as: List[u32] = list.new()
+    let added = order_added(d, mut same_as)
+    for i in 0u64 .. list.len(same_as) {
+        if s.ids[base + i] != NO_NODE {
+            s.ids[int.widen(same_as[i])] = 0
+        }
+    }
+    let mut names = Names(
+        ends: list.with_capacity(base + list.len(added)),
+        runs: list.new(),
+        bytes_used: 0,
+    )
+    // Base names from `run` to `stop` are chosen but not yet noted.
+    let w = d.dict.width
+    let mut next = 0u64
+    let mut run = d.dict.keys
+    let mut stop = run
+    let mut due = due_after(d, added, next)
+    for id in 0u64 .. base + 1 {
+        while due == id {
+            let name: u64 = int.widen(added[next])
+            next += 1
+            due = due_after(d, added, next)
+            if s.ids[name] != NO_NODE {
+                s.ids[name] = int.narrow(list.len(names.ends))
+                close_run(mut names, run, stop)
+                run = stop
+                let a = d.added[name - base]
+                let from: u64 = int.widen(a.start)
+                let size: u64 = int.widen(a.size)
+                list.push(mut names.runs, TextRun(start: from, stop: from + size, added: true))
+                names.bytes_used += size
+                list.push(mut names.ends, int.truncate(names.bytes_used))
+            }
+        }
+        if id < base {
+            let start = stop
+            stop = d.dict.keys + word(d.raw, 1 + w + id * w, w)
+            if s.ids[id] != NO_NODE {
+                s.ids[id] = int.narrow(list.len(names.ends))
+                names.bytes_used += stop - start
+                list.push(mut names.ends, int.truncate(names.bytes_used))
+            } else {
+                close_run(mut names, run, start)
+                run = stop
+            }
+        }
+    }
+    close_run(mut names, run, stop)
+    for i in 0u64 .. list.len(same_as) {
+        s.ids[base + i] = s.ids[int.widen(same_as[i])]
+    }
+    take names
+}
+
+fn put_dictionary(d: Draft, names: Names, w: u64, mut out: Bytes) {
+    list.push(mut out, 0x10 + width_code(w))
+    put_word(mut out, w, list.len(names.ends))
+    for end in names.ends {
+        put_word(mut out, w, int.widen(end))
+    }
+    for run in names.runs {
+        if run.added {
+            list.append(mut out, list.slice(d.text, run.start, run.stop))
+        } else {
+            list.append(mut out, list.slice(d.raw, run.start, run.stop))
+        }
+    }
 }
 
 fn container_size(
@@ -121,36 +340,36 @@ fn container_size(
     payload: u64,
     id_width: u64,
     cap: Limits,
-) -> Result[Resized, EditError] {
+) -> Result[(u64, u64), EditError] {
     let w = width_for(std.order.max(payload, count))
     let size = 1 + w + count * (w + id_width) + payload
     if size > cap.max_bytes {
         return Error(Limit(TooLarge(size)))
     }
-    Ok(Resized(size: size, width: w))
+    Ok((size, w))
 }
 
 // Sizes a source subtree under a new ID width and notes each container's width in preorder.
 fn resize_source(
     raw: Bytes,
-    dict: Dictionary,
+    old: u64,
     pos: u64,
-    limit: u64,
     wi: u64,
     cap: Limits,
     mut widths: Bytes,
 ) -> Result[u64, EditError] {
-    if !is_container(raw[pos]) {
-        return Ok(limit - pos)
-    }
-    let n = result.unwrap(container(raw, pos, limit, dict.id_width))
+    let n = frame(raw, pos, old)
     let slot = list.len(widths)
     list.push(mut widths, 0u8)
     let mut payload = 0u64
     let mut start = n.children
     for i in 0u64 .. n.count {
         let stop = n.children + word(raw, n.ends + i * n.width, n.width)
-        payload += resize_source(raw, dict, start, stop, wi, cap, mut widths)?
+        payload += if is_container(raw[start]) {
+            resize_source(raw, old, start, wi, cap, mut widths)?
+        } else {
+            stop - start
+        }
         start = stop
     }
     let id_width = if raw[pos] >= 0x14 {
@@ -158,80 +377,71 @@ fn resize_source(
     } else {
         0
     }
-    let resized = container_size(n.count, payload, id_width, cap)?
-    widths[slot] = int.narrow(resized.width)
-    Ok(resized.size)
+    let sized = container_size(n.count, payload, id_width, cap)?
+    widths[slot] = int.narrow(sized.1)
+    Ok(sized.0)
 }
 
-fn remapped_size(
-    d: Draft,
-    r: Ref,
-    wi: u64,
-    mut sizes: Map[Ref, Resized],
-    mut widths: Bytes,
-) -> Result[u64, EditError] {
-    if r.0 != OVERLAY {
-        let v = borrowed(d, r)
-        if v.dict.id_width == wi || !is_container(v.raw[v.at]) {
-            return Ok(v.limit - v.at)
+// Sizes the tree for the survey's ID width. A resized subtree's slot takes its new size.
+fn measure(mut d: Draft, m: Slot, mut s: Survey) -> Result[u64, EditError] {
+    let at: u64 = int.widen(m.at)
+    if m.source != EDITED {
+        if is_atom(d, m) || id_width_of(d, m.source) == s.id_width {
+            return Ok(int.widen(m.size))
         }
-        if let Some(prior) = map.get(sizes, r) {
-            return Ok(prior.size)
-        }
-        let first = list.len(widths)
-        let size = resize_source(v.raw, v.dict, v.at, v.limit, wi, d.cap, mut widths)?
-        map.insert(mut sizes, r, Resized(size: size, width: first))
-        return Ok(size)
+        let old = id_width_of(d, m.source)
+        return resize_source(bytes_of(d, m.source), old, at, s.id_width, d.cap, mut s.widths)
     }
-    if let Some(prior) = map.get(sizes, r) {
-        return Ok(prior.size)
+    if s.extents[at].size != 0 {
+        return Ok(s.extents[at].size)
     }
-    let m = view d.edits[int.widen(r.1)]
+    let first = list.len(s.widths)
+    let count = list.len(d.nodes[at].slots)
     let mut payload = 0u64
-    for child_ref in m.refs {
-        payload += remapped_size(d, child_ref, wi, mut sizes, mut widths)?
+    for i in 0u64 .. count {
+        let member = d.nodes[at].slots[i]
+        let size = measure(mut d, member, mut s)?
+        payload += size
         if payload > d.cap.max_bytes {
             return Error(Limit(TooLarge(payload)))
         }
+        d.nodes[at].slots[i].size = int.narrow(size)
     }
-    let id_width = if m.obj {
-        wi
+    let id_width = if d.nodes[at].obj {
+        s.id_width
     } else {
         0
     }
-    let resized = container_size(list.len(m.refs), payload, id_width, d.cap)?
-    map.insert(mut sizes, r, resized)
-    Ok(resized.size)
+    let sized = container_size(count, payload, id_width, d.cap)?
+    s.extents[
+        at
+    ] = Extent(
+        size: sized.0,
+        width: int.narrow(sized.1),
+        height: 0,
+        first: int.narrow(first),
+        last: int.narrow(list.len(s.widths)),
+    )
+    Ok(sized.0)
 }
 
-fn emit_source(
+fn emit_resized(
     raw: Bytes,
-    dict: Dictionary,
+    old: u64,
     pos: u64,
-    limit: u64,
-    wi: u64,
     ids: List[u32],
-    widths: Bytes,
+    s: Survey,
     mut next: u64,
     mut out: Bytes,
 ) {
-    let tag = raw[pos]
-    if !is_container(tag) {
-        list.append(mut out, list.slice(raw, pos, limit))
-        return
-    }
-    let n = result.unwrap(container(raw, pos, limit, dict.id_width))
-    let mut w = n.width
-    if dict.id_width != wi {
-        w = int.widen(widths[next])
-        next += 1
-    }
-    list.push(mut out, (tag & 0xfc) + width_code(w))
+    let n = frame(raw, pos, old)
+    let w: u64 = int.widen(s.widths[next])
+    next += 1
+    list.push(mut out, (raw[pos] & 0xfc) + width_code(w))
     put_word(mut out, w, n.count)
-    if tag >= 0x14 {
+    if n.ids != n.ends {
         for i in 0u64 .. n.count {
-            let id = word(raw, n.ids + i * dict.id_width, dict.id_width)
-            put_word(mut out, wi, int.widen(ids[id]))
+            put_word(mut out, s.id_width, int.widen(ids[word(raw, n.ids + i * old, old)]))
         }
     }
     let mut end_slot = list.len(out)
@@ -240,142 +450,235 @@ fn emit_source(
     let mut start = n.children
     for i in 0u64 .. n.count {
         let stop = n.children + word(raw, n.ends + i * n.width, n.width)
-        emit_source(raw, dict, start, stop, wi, ids, widths, mut next, mut out)
+        if is_container(raw[start]) {
+            emit_resized(raw, old, start, ids, s, mut next, mut out)
+        } else {
+            list.append(mut out, list.slice(raw, start, stop))
+        }
         set_word(mut out, end_slot, w, list.len(out) - children)
         end_slot += w
         start = stop
     }
 }
 
-fn emit_edit(
-    d: Draft,
-    r: Ref,
-    wi: u64,
-    names: EditNames,
-    ranks: List[u32],
-    kept: List[bool],
-    sizes: Map[Ref, Resized],
-    widths: Bytes,
-    mut out: Bytes,
-) {
-    if r.0 != OVERLAY {
-        let v = borrowed(d, r)
-        let src: u64 = int.widen(r.0)
-        if kept[src] || !is_container(v.raw[v.at]) {
-            list.append(mut out, list.slice(v.raw, v.at, v.limit))
-            return
+// Writes the new IDs of the objects which are copied from the base, or from the
+// draft's own bytes. They are as wide as the old ones, and read from the old
+// bytes because an object may repeat.
+fn relabel(d: Draft, s: Survey, base: bool, mut image: Bytes) {
+    let wi = s.id_width
+    for o in s.objects {
+        if (o.source == 0) != base || s.modes[int.widen(o.source)] != RELABEL {
+            continue
         }
-        let mut next = if v.dict.id_width == wi {
-            0u64
+        let raw = bytes_of(d, o.source)
+        let ids = if base {
+            view s.ids
         } else {
-            option.unwrap(map.get(sizes, r)).width
+            view d.sources[int.widen(o.source) - 1].names
         }
-        emit_source(
-            v.raw,
-            v.dict,
-            v.at,
-            v.limit,
-            wi,
-            names.from_source[src],
-            widths,
-            mut next,
-            mut out,
-        )
-        return
-    }
-    let m = view d.edits[int.widen(r.1)]
-    let w = option.unwrap(map.get(sizes, r)).width
-    list.push(
-        mut out,
-        (
-            if m.obj {
-                0x14u8
-            } else {
-                0x10u8
+        let start: u64 = int.widen(o.at)
+        let count: u64 = int.widen(o.count)
+        if wi == 1 {
+            for i in start .. start + count {
+                image[i] = int.truncate(ids[int.widen(raw[i])])
             }
-        )
-            + width_code(w),
-    )
-    put_word(mut out, w, list.len(m.refs))
-    for name in m.keys {
-        let id = option.unwrap(map.get(names.ids, name))
-        put_word(mut out, wi, int.widen(ranks[int.widen(id)]))
-    }
-    let mut end_slot = list.len(out)
-    list.fill(mut out, list.len(m.refs) * w, 0u8)
-    let children = list.len(out)
-    for ref in m.refs {
-        emit_edit(d, ref, wi, names, ranks, kept, sizes, widths, mut out)
-        set_word(mut out, end_slot, w, list.len(out) - children)
-        end_slot += w
+        } else {
+            for i in 0u64 .. count {
+                let at = start + i * wi
+                set_word(mut image, at, wi, int.widen(ids[word(raw, at, wi)]))
+            }
+        }
     }
 }
 
-fn materialize_ref(d: Draft, r: Ref) -> Result[Doc, EditError] {
-    let sources = list.len(d.images) + 1
-    let mut names = EditNames(
-        ids: map.new(),
-        from_source: list.with_capacity(sources),
-        bytes_used: 0,
-    )
-    for _ in 0u64 .. sources {
-        list.push(mut names.from_source, list.new())
+// Whether a slot's bytes are copied as they are, apart from the IDs.
+fn is_copied(d: Draft, m: Slot, s: Survey) -> bool {
+    m.source != EDITED && (s.modes[int.widen(m.source)] != RESIZE || is_atom(d, m))
+}
+
+fn emit_run(images: Images, run: Slot, mut out: Bytes) {
+    let at: u64 = int.widen(run.at)
+    let stop = at + int.widen(run.size)
+    if at == stop {
+        return
     }
-    {
-        let mut heights: Map[Ref, u64] = map.new()
-        let _ = collect_names(d, r, 0, mut heights, mut names)?
-    }
-    let count = map.len(names.ids)
-    let wi = if count == 0 {
-        1u64
+    if run.source == 0 {
+        list.append(mut out, list.slice(images.base, at, stop))
     } else {
-        width_for(count - 1)
+        list.append(mut out, list.slice(images.data, at, stop))
     }
-    let wd = width_for(std.order.max(count, names.bytes_used))
-    let mut sizes: Map[Ref, Resized] = map.new()
-    let mut widths: Bytes = list.new()
-    let total = 1
-        + wd
-        + count * wd
-        + names.bytes_used
-        + remapped_size(d, r, wi, mut sizes, mut widths)?
+}
+
+fn emit_other(d: Draft, images: Images, m: Slot, s: Survey, mut next: u64, mut out: Bytes) {
+    let at: u64 = int.widen(m.at)
+    if m.source == EDITED {
+        let first: u64 = int.widen(s.extents[at].first)
+        let mut inner = first
+        emit_node(d, images, at, s, mut inner, mut out)
+        if first >= next {
+            next = int.widen(s.extents[at].last)
+        }
+        return
+    }
+    let ids = if m.source == 0 {
+        view s.ids
+    } else {
+        view d.sources[int.widen(m.source) - 1].names
+    }
+    let raw = bytes_of(d, m.source)
+    emit_resized(raw, id_width_of(d, m.source), at, ids, s, mut next, mut out)
+}
+
+fn emit_node(d: Draft, images: Images, at: u64, s: Survey, mut next: u64, mut out: Bytes) {
+    let node = view d.nodes[at]
+    let w: u64 = int.widen(s.extents[at].width)
+    let tag: u8 = if node.obj {
+        0x14
+    } else {
+        0x10
+    }
+    list.push(mut out, tag + width_code(w))
+    put_word(mut out, w, list.len(node.slots))
+    if node.obj {
+        for m in node.slots {
+            put_word(mut out, s.id_width, int.widen(s.ids[int.widen(m.name)]))
+        }
+    }
+    let mut end = 0u64
+    for m in node.slots {
+        end += slot_size(s, m)
+        put_word(mut out, w, end)
+    }
+    // Members which were neighbours are copied together.
+    let mut run = Slot(name: 0, source: 0, at: 0, size: 0)
+    for m in node.slots {
+        if is_copied(d, m, s) {
+            if m.source == run.source && m.at == run.at + run.size {
+                run.size += m.size
+            } else {
+                emit_run(images, run, mut out)
+                run = m
+            }
+        } else {
+            emit_run(images, run, mut out)
+            run.size = 0
+            emit_other(d, images, m, s, mut next, mut out)
+        }
+    }
+    emit_run(images, run, mut out)
+}
+
+// Rewrites each source's table as new IDs and decides how its subtrees are copied.
+fn settle_sources(mut d: Draft, mut s: Survey, wi: u64) {
+    let mut same = true
+    for id in 0u64 .. d.dict.count {
+        same = same && (s.ids[id] == NO_NODE || int.widen(s.ids[id]) == id)
+    }
+    list.push(mut s.modes, mode_of(d.dict.id_width == wi, same))
+    for i in 0u64 .. list.len(d.sources) {
+        same = true
+        for id in 0u64 .. list.len(d.sources[i].names) {
+            let name = d.sources[i].names[id]
+            if name != NO_NODE {
+                let fresh = s.ids[int.widen(name)]
+                d.sources[i].names[id] = fresh
+                same = same && int.widen(fresh) == id
+            }
+        }
+        list.push(mut s.modes, mode_of(d.sources[i].id_width == wi, same))
+    }
+    // Atoms name source 1 even when no dictionary has been copied.
+    list.push(mut s.modes, KEEP)
+}
+
+fn mode_of(same_width: bool, same_ids: bool) -> u8 {
+    if !same_width {
+        RESIZE
+    } else if same_ids {
+        KEEP
+    } else {
+        RELABEL
+    }
+}
+
+fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
+    let base = d.dict.count
+    let mut s = Survey(
+        ids: list.new(),
+        extents: list.new(),
+        id_width: d.dict.id_width,
+        sized: false,
+        widths: list.new(),
+        modes: list.with_capacity(list.len(d.sources) + 2),
+        objects: list.new(),
+    )
+    let blank = Extent(size: 0, width: 0, height: 0, first: 0, last: 0)
+    list.fill(mut s.extents, list.len(d.nodes), blank)
+    let mut names = Names(ends: list.new(), runs: list.new(), bytes_used: 0)
+    let mut wd = d.dict.width
+    let mut head = d.dict.root
+    if d.same_names {
+        for i in 0u64 .. base {
+            list.push(mut s.ids, int.narrow(i))
+        }
+        list.fill(mut s.modes, list.len(d.sources) + 2, KEEP)
+    } else {
+        list.fill(mut s.ids, base + list.len(d.added), NO_NODE)
+        s.sized = true
+        if survey_slot(d, top, d.cap.depth, mut s) == TOO_DEEP {
+            return Error(Limit(Depth))
+        }
+        names = number_names(d, mut s)
+        if names.bytes_used > d.cap.max_bytes {
+            return Error(Limit(TooLarge(names.bytes_used)))
+        }
+        let count = list.len(names.ends)
+        let wi = if count == 0 {
+            1
+        } else {
+            width_for(count - 1)
+        }
+        settle_sources(mut d, mut s, wi)
+        wd = width_for(std.order.max(count, names.bytes_used))
+        head = 1 + wd + count * wd + names.bytes_used
+        s.sized = s.sized && s.id_width == wi && head + slot_size(s, top) <= d.cap.max_bytes
+        s.id_width = wi
+        if !s.sized {
+            list.clear(mut s.extents)
+            list.fill(mut s.extents, list.len(d.nodes), blank)
+        }
+    }
+    let mut whole = top
+    let mut size = slot_size(s, top)
+    if !s.sized {
+        size = measure(mut d, top, mut s)?
+    }
+    let total = head + size
     if total > d.cap.max_bytes {
         return Error(Limit(TooLarge(total)))
     }
-    let mut ordered: List[String] = list.with_capacity(count)
-    for (name, _) in names.ids {
-        list.push(mut ordered, string.from(name))
+    whole.size = int.narrow(size)
+    let mut fresh_base: Bytes = list.new()
+    let mut base_image = d.raw
+    if s.modes[0] == RELABEL {
+        list.append(mut fresh_base, d.raw)
+        relabel(d, s, true, mut fresh_base)
+        base_image = view fresh_base
     }
-    list.sort_ordered(mut ordered)
-    let mut ranks: List[u32] = list.with_capacity(count)
-    list.fill(mut ranks, count, 0u32)
+    let mut data_image: Bytes = clone(d.data)
+    relabel(d, s, false, mut data_image)
+    let images = Images(base: base_image, data: view data_image)
     let mut out: Bytes = list.with_capacity(total)
-    list.push(mut out, 0x10 + width_code(wd))
-    put_word(mut out, wd, count)
-    let mut offset = 0u64
-    for i in 0u64 .. count {
-        let name = view ordered[i]
-        offset += string.byte_len(name)
-        put_word(mut out, wd, offset)
-        ranks[int.widen(option.unwrap(map.get(names.ids, name)))] = int.narrow(i)
+    if d.same_names {
+        list.append(mut out, list.slice(d.raw, 0, head))
+    } else {
+        put_dictionary(d, names, wd, mut out)
     }
-    for name in ordered {
-        list.append(mut out, string.as_bytes(name))
+    if is_copied(d, whole, s) {
+        emit_run(images, whole, mut out)
+    } else {
+        let mut next = 0u64
+        emit_other(d, images, whole, s, mut next, mut out)
     }
-    // A source whose names all keep their IDs is copied as it stands.
-    let mut kept: List[bool] = list.with_capacity(sources)
-    for src in 0u64 .. sources {
-        let mut same = true
-        for id in 0u64 .. list.len(names.from_source[src]) {
-            let fresh = names.from_source[src][id]
-            if fresh != NO_NODE {
-                let rank = ranks[int.widen(fresh)]
-                names.from_source[src][id] = rank
-                same = same && int.widen(rank) == id
-            }
-        }
-        list.push(mut kept, same && source_root(d, int.narrow(src)).dict.id_width == wi)
-    }
-    emit_edit(d, r, wi, names, ranks, kept, sizes, widths, mut out)
     Ok(Doc(raw: take out))
 }

@@ -20,7 +20,6 @@ pkg_v1.Package(
         ("shape.hirsel", "doc"),
         ("decode.hirsel", "doc"),
         ("edit.hirsel", "doc"),
-        ("edit-copy.hirsel", "doc"),
         ("edit-remap.hirsel", "doc"),
         ("patch.hirsel", "doc"),
         ("query.hirsel", "doc"),

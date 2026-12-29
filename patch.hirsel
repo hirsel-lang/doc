@@ -1,46 +1,132 @@
-fn argument(v: DocView, name: String, op: u64) -> Result[DocView, EditError] in v {
-    if let Some(found) = get(v, name) {
-        return Ok(found)
-    }
-    Error(Operation(op, string.from(name)))
+// The names of an operation's members in the operations' dictionary.
+type OpNames {
+    op: u64,
+    path: u64,
+    from: u64,
+    value: u64
 }
 
-fn text_argument(v: DocView, name: String, op: u64) -> Result[View[String], EditError] in v {
-    let entry = argument(v, name, op)?
-    if let Some(text) = string_of(entry) {
-        return Ok(text)
-    }
-    Error(Operation(op, string.from(name)))
+type OpSpans {
+    op: (u64, u64),
+    path: (u64, u64),
+    from: (u64, u64),
+    value: (u64, u64)
 }
 
-fn patch_one(mut d: Draft, spec: DocView) -> Result[(), EditError] {
-    let op = text_argument(spec, "op", d.calls)?
-    let path = text_argument(spec, "path", d.calls)?
-    if op == "remove" {
-        return update(mut d, path, 1, None)
-    }
-    if op == "copy" || op == "move" {
-        let source = text_argument(spec, "from", d.calls)?
-        return transfer_ref(mut d, source, path, op == "move")
-    }
-    if op == "add" || op == "replace" || op == "test" {
-        let incoming = argument(spec, "value", d.calls)?
-        if op == "test" {
-            return test(d, path, incoming)
-        }
-        let ref = intern_image(mut d, incoming)?
-        return update(
-            mut d,
-            path,
-            if op == "add" {
-                0u8
-            } else {
-                2u8
+const UNNAMED: u64 = 0xffffffffffffffff
+
+fn name_id(v: DocView, name: String) -> u64 {
+    let wanted = string.as_bytes(name)
+    let head = head_of(wanted, 0, list.len(wanted))
+    let mut lo = 0u64
+    let mut hi = v.dict.count
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        let w = v.dict.width
+        let start = v.dict.keys + previous_end(v.raw, 1 + w, w, mid)
+        let stop = v.dict.keys + word(v.raw, 1 + w + mid * w, w)
+        match text_order(v.raw, start, stop, wanted, head) {
+            Equal => return mid,
+            Less => {
+                lo = mid + 1
             },
-            Some(ref),
-        )
+            Greater => {
+                hi = mid
+            },
+        }
     }
-    Error(Operation(d.calls, string.from(path)))
+    UNNAMED
+}
+
+fn spans_of(v: DocView, names: OpNames) -> OpSpans {
+    let mut spans = OpSpans(op: (0, 0), path: (0, 0), from: (0, 0), value: (0, 0))
+    if v.raw[v.at] < 0x14 || !is_container(v.raw[v.at]) {
+        return spans
+    }
+    let n = contents(v)
+    let mut start = n.children
+    for i in 0u64 .. n.count {
+        let stop = n.children + word(v.raw, n.ends + i * n.width, n.width)
+        let id = word(v.raw, n.ids + i * v.dict.id_width, v.dict.id_width)
+        if id == names.path {
+            spans.path = (start, stop)
+        } else if id == names.op {
+            spans.op = (start, stop)
+        } else if id == names.value {
+            spans.value = (start, stop)
+        } else if id == names.from {
+            spans.from = (start, stop)
+        }
+        start = stop
+    }
+    spans
+}
+
+fn text_argument(
+    v: DocView,
+    span: (u64, u64),
+    name: String,
+    op: u64,
+) -> Result[View[Bytes], EditError] in v {
+    if span.1 != 0 {
+        let entry = subview(v, span)
+        if v.checked && kind(entry) == String {
+            let tag = v.raw[span.0]
+            let prefix: u64 = if tag >= 0x40 {
+                1
+            } else {
+                1 + tag_width(tag - 10)
+            }
+            return Ok(list.slice(v.raw, span.0 + prefix, span.1))
+        }
+        if let Some(text) = string_of(entry) {
+            return Ok(string.as_bytes(text))
+        }
+    }
+    Error(Operation(op, string.from(name)))
+}
+
+fn patch_one(
+    mut d: Draft,
+    spec: DocView,
+    names: OpNames,
+    mut source: u32,
+    room: u64,
+) -> Result[(), EditError] {
+    let spans = spans_of(spec, names)
+    let op = text_argument(spec, spans.op, "op", d.calls)?
+    let path = text_argument(spec, spans.path, "path", d.calls)?
+    if op == string.as_bytes("remove") {
+        return update(mut d, path, REMOVE, None)
+    }
+    let moving = op == string.as_bytes("move")
+    if moving || op == string.as_bytes("copy") {
+        let from = text_argument(spec, spans.from, "from", d.calls)?
+        return relocate(mut d, from, path, moving)
+    }
+    let adding = op == string.as_bytes("add")
+    let testing = op == string.as_bytes("test")
+    if !adding && !testing && op != string.as_bytes("replace") {
+        return Error(refused(d, path))
+    }
+    if spans.value.1 == 0 {
+        return Error(Operation(d.calls, "value"))
+    }
+    let incoming = subview(spec, spans.value)
+    if testing {
+        return expect(d, path, incoming)
+    }
+    let value = adopt(mut d, incoming, mut source, room)?
+    update(
+        mut d,
+        path,
+        if adding {
+            ADD
+        } else {
+            REPLACE
+        },
+        Some(value),
+    )
 }
 
 pub fn patch(mut d: Draft, ops: DocView) -> Result[(), EditError] {
@@ -51,52 +137,106 @@ pub fn patch(mut d: Draft, ops: DocView) -> Result[(), EditError] {
         let sequence = d.calls
         return note_result(mut d, Error(Operation(sequence, "")))
     }
+    let names = OpNames(
+        op: name_id(ops, "op"),
+        path: name_id(ops, "path"),
+        from: name_id(ops, "from"),
+        value: name_id(ops, "value"),
+    )
     let n = contents(ops)
+    expect_lookups(mut d, n.count)
+    let mut source = 0u32
     for i in 0u64 .. n.count {
-        let change = patch_one(mut d, child(ops, n, i))
+        let spec = child(ops, n, i)
+        let change = patch_one(mut d, spec, names, mut source, ops.limit - ops.at)
         note_result(mut d, take change)?
     }
     Ok(())
 }
 
-fn is_object(d: Draft, r: Ref) -> bool {
-    if r.0 == OVERLAY {
-        d.edits[int.widen(r.1)].obj
-    } else {
-        kind(borrowed(d, r)) == Object
+// Whether a merge would drop any member of this value's objects. Arrays are kept whole.
+fn has_null_member(v: DocView) -> bool {
+    if kind(v) != Object {
+        return false
     }
+    let n = contents(v)
+    let mut start = n.children
+    for i in 0u64 .. n.count {
+        let stop = n.children + word(v.raw, n.ends + i * n.width, n.width)
+        let tag = v.raw[start]
+        if tag == 0 || (tag >= 0x14 && has_null_member(subview(v, (start, stop)))) {
+            return true
+        }
+        start = stop
+    }
+    false
 }
 
-fn merge_ref(mut d: Draft, previous: Option[Ref], spec: DocView) -> Result[Ref, EditError] {
+fn merge_slot(
+    mut d: Draft,
+    previous: Option[Slot],
+    spec: DocView,
+    mut source: u32,
+    room: u64,
+) -> Result[Slot, EditError] {
     if kind(spec) != Object {
-        return intern_image(mut d, spec)
+        return adopt(mut d, spec, mut source, room)
     }
-    let mut m = Members(obj: true, keys: list.new(), refs: list.new(), least: 2)
-    if let Some(r) = previous {
-        if is_object(d, r) {
-            m = expand(d, r, "")?
+    let mut opened: Option[u32] = None
+    if let Some(s) = previous {
+        if is_object(d, s) {
+            opened = open_slot(mut d, s)
         }
     }
+    if opened == None {
+        if !has_null_member(spec) {
+            return adopt(mut d, spec, mut source, room)
+        }
+        opened = Some(new_node(mut d, list.new(), true, 2))
+    }
+    let index = option.unwrap(opened)
+    let node: u64 = int.widen(index)
     let n = contents(spec)
+    let mut from = 0u64
+    let mut gain = 0u64
+    let mut loss = 0u64
     for i in 0u64 .. n.count {
-        let Some(name) = string.view_utf8(name_at(spec, n, i)) else {
-            fail("invalid merge member")
-        }
+        let name = name_at(spec, n, i)
         let item = child(spec, n, i)
-        let index = member_index(m, name, false)
+        let found = find_slot(d, d.nodes[node].slots, name, from)
+        from = found.0
         if kind(item) == Null {
-            if let Some(j) = index {
-                let _ = std.list.remove(mut m.keys, j)
-                let _ = std.list.remove(mut m.refs, j)
+            if found.1 {
+                loss += min_size(d, d.nodes[node].slots[from]) + slot_cost(true)
+                let _ = std.list.remove(mut d.nodes[node].slots, from)
             }
-        } else if let Some(j) = index {
-            m.refs[j] = merge_ref(mut d, Some(m.refs[j]), item)?
-        } else {
-            let new_ref = merge_ref(mut d, None, item)?
-            insert_member(mut m, name, new_ref)
+            continue
         }
+        if found.1 {
+            let old = d.nodes[node].slots[from]
+            loss += min_size(d, old)
+            let value = merge_slot(mut d, Some(old), item, mut source, room)?
+            gain += min_size(d, value)
+            d.nodes[node].slots[from] = renamed(value, old.name)
+        } else {
+            let value = merge_slot(mut d, None, item, mut source, room)?
+            gain += min_size(d, value) + slot_cost(true)
+            let id = name_for(mut d, name)
+            list.insert(mut d.nodes[node].slots, from, renamed(value, id))
+        }
+        from += 1
     }
-    publish_members(mut d, take m)
+    resettle(mut d, index, gain, loss)?
+    Ok(Slot(name: NO_NODE, source: EDITED, at: index, size: 0))
+}
+
+fn is_object(d: Draft, s: Slot) -> bool {
+    let at: u64 = int.widen(s.at)
+    if s.source == EDITED {
+        return d.nodes[at].obj
+    }
+    let tag = bytes_of(d, s.source)[at]
+    is_container(tag) && tag >= 0x14
 }
 
 pub fn merge(mut d: Draft, spec: DocView) -> Result[(), EditError] {
@@ -105,9 +245,13 @@ pub fn merge(mut d: Draft, spec: DocView) -> Result[(), EditError] {
     }
     d.same_names = false
     let previous = d.current
-    let outcome: Result[(), EditError] = match merge_ref(mut d, previous, spec) {
-        Ok(r) => {
-            d.current = Some(r)
+    let mut source = 0u32
+    let room = spec.limit - spec.at
+    expect_lookups(mut d, std.order.min(spec.dict.count, room))
+    let merged = merge_slot(mut d, previous, spec, mut source, room)
+    let outcome: Result[(), EditError] = match merged {
+        Ok(s) => {
+            d.current = Some(s)
             Ok(())
         },
         Error(take e) => Error(take e),
