@@ -1,4 +1,4 @@
-type Status: codec + key = Draft | Published
+type Status: codec + key + readable = Draft | Published
 
 type Row: codec {
     id: u64,
@@ -1043,7 +1043,7 @@ fn d11_json_grammar_and_number_classes() -> Result[(), ()] {
     Ok(())
 }
 
-type Reading: codec {
+type Reading: codec + readable {
     sample: f32,
     note: Option[String],
     status: Status
