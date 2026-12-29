@@ -529,6 +529,45 @@ fn verify_patch_against_model(base: doc.Doc, ops: doc.Doc) -> Result[Option[doc.
     }
 }
 
+fn tree_height(t: Tree) -> u64 {
+    let mut below = 0u64
+    match t {
+        Items(xs) => for x in xs {
+            below = std.order.max(below, tree_height(x))
+        },
+        Fields(ms) => for entry in ms {
+            below = std.order.max(below, tree_height(entry.1))
+        },
+        tests.Nil
+            | tests.Truth(..)
+            | tests.Signed(..)
+            | tests.Unsigned(..)
+            | tests.Real(..)
+            | tests.Stamp(..)
+            | tests.Text(..)
+            | tests.Binary(..) => return 0,
+    }
+    below + 1
+}
+
+/// One byte or one level less than the result takes is refused.
+fn limits_hold(base: doc.Doc, ops: doc.Doc, whole: doc.Doc) -> Result[(), String] {
+    let mut short = doc.limits()
+    short.max_bytes = list.len(doc.canonical(whole)) - 1
+    let Error(_) = doc.patched(doc.root(base), doc.root(ops), short) else {
+        return Error("patched exceeded its byte limit")
+    }
+    let height = tree_height(model(doc.canonical(whole)))
+    if height > 0 {
+        let mut shallow = doc.limits()
+        shallow.depth = height - 1
+        let Error(_) = doc.patched(doc.root(base), doc.root(ops), shallow) else {
+            return Error("patched exceeded its depth limit")
+        }
+    }
+    Ok(())
+}
+
 fn patch_case(input: String, actions: String, expected: Option[String]) -> bool {
     let base = result.unwrap(doc.from_json(input, Interop, doc.limits()))
     let ops = result.unwrap(doc.from_json(actions, Interop, doc.limits()))
@@ -1644,13 +1683,24 @@ fn gen_patch_case() -> std.prop.Gen[(Tree, Tree)] {
             if std.prop.below(mut s, 25) == 0 {
                 return (take base, Fields(list.new()))
             }
-            let mut existing: List[String] = list.new()
-            let mut targets: List[String] = list.new()
-            collect_pointers(base, "", mut existing, mut targets)
             let len = std.prop.below(mut s, 12)
             let mut ops: List[Tree] = list.with_capacity(len)
+            let mut cur = tree_clone(base)
             for _ in 0u64 .. len {
-                list.push(mut ops, gen_op(mut s, base, existing, targets))
+                let mut existing: List[String] = list.new()
+                let mut targets: List[String] = list.new()
+                collect_pointers(cur, "", mut existing, mut targets)
+                let op = gen_op(mut s, cur, existing, targets)
+                match tree_patch(cur, Items([tree_clone(op)])) {
+                    Ok(take next) => {
+                        cur = take next
+                        list.push(mut ops, take op)
+                    },
+                    // Keep few refusals: nothing after the first one runs.
+                    Error(_) => if std.prop.below(mut s, 12) == 0 {
+                        list.push(mut ops, take op)
+                    },
+                }
             }
             (take base, Items(take ops))
         },
@@ -1716,7 +1766,9 @@ fn d13_patch_model_laws() -> Result[(), ()] {
         fn(pair: (Tree, Tree)) -> Result[(), String] {
             let base = tree_to_doc(pair.0)
             let ops = tree_to_doc(pair.1)
-            let _ = verify_patch_against_model(base, ops)?
+            if let Some(whole) = verify_patch_against_model(base, ops)? {
+                limits_hold(base, ops, whole)?
+            }
             Ok(())
         },
     )?
