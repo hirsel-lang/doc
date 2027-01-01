@@ -172,6 +172,123 @@ fn has_null_member(v: DocView) -> bool {
     false
 }
 
+// A fresh merge sees both dictionaries in order. Resolve each name once.
+fn merge_names(mut d: Draft, spec: DocView) {
+    let mut names: List[u32] = list.with_capacity(spec.dict.count)
+    let w = d.dict.width
+    let mut start = d.dict.keys
+    let mut id = 0u64
+    let ws = spec.dict.width
+    let mut from = spec.dict.keys
+    for i in 0u64 .. spec.dict.count {
+        let until = spec.dict.keys + word(spec.raw, 1 + ws + i * ws, ws)
+        let token = list.slice(spec.raw, from, until)
+        let mut name = NO_NODE
+        while id < d.dict.count {
+            let stop = d.dict.keys + word(d.raw, 1 + w + id * w, w)
+            let order = list.compare_bytes(list.slice(d.raw, start, stop), token)
+            if order == Greater {
+                break
+            }
+            id += 1
+            start = stop
+            if order == Equal {
+                name = int.narrow(id - 1)
+                break
+            }
+        }
+        if name == NO_NODE {
+            name = int.narrow(d.dict.count + list.len(d.added))
+            list.push(
+                mut d.added,
+                Added(
+                    start: int.narrow(from),
+                    size: int.narrow(until - from),
+                    before: int.narrow(id),
+                ),
+            )
+        }
+        list.push(mut names, name)
+        from = until
+    }
+    list.push(mut d.sources, Source(id_width: spec.dict.id_width, names: take names))
+}
+
+// A fresh merge only visits base slots. Merge the two ordered streams
+// directly into the resulting object, without opening and shifting a copy.
+fn merge_ordered(mut d: Draft, previous: Option[Slot], spec: DocView) -> Slot {
+    let own = Slot(
+        name: NO_NODE,
+        source: 1,
+        at: int.narrow(spec.at),
+        size: int.narrow(spec.limit - spec.at),
+    )
+    if kind(spec) != Object {
+        return own
+    }
+    let mut old = Container(count: 0, width: 0, ids: 0, ends: 0, children: 0)
+    if let Some(s) = previous {
+        if is_object(d, s) {
+            old = container_of(d, s)
+        }
+    }
+    if old.width == 0 && !has_null_member(spec) {
+        return own
+    }
+    let mut slots: List[Slot] = list.with_capacity(old.count + 1)
+    let mut j = 0u64
+    let mut begin = old.children
+    let n = contents(spec)
+    let mut change = n.children
+    let wi = d.dict.id_width
+    for i in 0u64 .. n.count + 1 {
+        let mut name = NO_NODE
+        let mut before = NO_NODE
+        if i < n.count {
+            let id = word(spec.raw, n.ids + i * spec.dict.id_width, spec.dict.id_width)
+            name = d.sources[0].names[id]
+            before = if int.widen(name) < d.dict.count {
+                name
+            } else {
+                d.added[int.widen(name) - d.dict.count].before
+            }
+        }
+        let mut found: Option[Slot] = None
+        while j < old.count {
+            let key: u32 = int.narrow(word(d.raw, old.ids + j * wi, wi))
+            if key >= before && key != name {
+                break
+            }
+            let stop = old.children + word(d.raw, old.ends + j * old.width, old.width)
+            let slot = Slot(
+                name: key,
+                source: 0,
+                at: int.narrow(begin),
+                size: int.narrow(stop - begin),
+            )
+            begin = stop
+            j += 1
+            if key == name {
+                found = Some(slot)
+                break
+            }
+            list.push(mut slots, slot)
+        }
+        if i == n.count {
+            break
+        }
+        let stop = n.children + word(spec.raw, n.ends + i * n.width, n.width)
+        if spec.raw[change] != 0 {
+            let item = subview(spec, (change, stop))
+            let value = merge_ordered(mut d, found, item)
+            list.push(mut slots, renamed(value, name))
+        }
+        change = stop
+    }
+    let index = new_node(mut d, take slots, true, 0)
+    Slot(name: NO_NODE, source: EDITED, at: index, size: 0)
+}
+
 fn merge_slot(
     mut d: Draft,
     previous: Option[Slot],
@@ -261,12 +378,37 @@ pub fn merge(mut d: Draft, spec: DocView) -> Result[(), EditError] {
 
 pub fn patched(base: DocView, ops: DocView, l: Limits) -> Result[Doc, EditError] {
     let mut d = draft(base, l)
+    if ops.checked
+        && ops.at == ops.dict.root
+        && list.len(ops.raw) <= d.cap.max_bytes
+        && ops.dict.count <= ops.limit - ops.at {
+        d.input = Some(ops.raw)
+    }
     patch(mut d, ops)?
     finish_edit(take d)
 }
 
 pub fn merged(base: DocView, spec: DocView, l: Limits) -> Result[Doc, EditError] {
     let mut d = draft(base, l)
+    // Each base and patch member occurs at most once in a merge. Their
+    // combined wire size bounds every intermediate lower bound in resettle.
+    // The final canonical size and depth are still checked by seal.
+    if spec.checked
+        && spec.at == spec.dict.root
+        && d.cap.depth == MAX_DEPTH
+        && list.len(spec.raw) + (base.limit - base.at) <= d.cap.max_bytes
+        && (base.at == base.dict.root || spec.dict.count * 8 >= d.dict.count) {
+        if let Some(e) = d.problem {
+            return Error(clone(e))
+        }
+        d.same_names = false
+        d.input = Some(spec.raw)
+        d.ordered_input = true
+        let previous = d.current
+        merge_names(mut d, spec)
+        let top = merge_ordered(mut d, previous, spec)
+        return seal(mut d, top)
+    }
     merge(mut d, spec)?
     finish_edit(take d)
 }

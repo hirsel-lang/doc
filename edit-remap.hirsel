@@ -25,7 +25,8 @@ type Survey {
     // How a source's subtrees are copied, by source.
     modes: Bytes,
     // The objects reached outside edited containers. One may repeat.
-    objects: List[IdRun]
+    base_objects: List[(u32, u32)],
+    incoming_objects: List[IdRun]
 }
 
 // Where a source object's IDs are.
@@ -35,7 +36,7 @@ type IdRun {
     count: u32
 }
 
-// The bytes which the output copies: the base's and the draft's own, with new IDs.
+// The output copies the base and incoming subtrees with their new IDs.
 scoped type Images {
     base: View[Bytes],
     data: View[Bytes]
@@ -68,29 +69,22 @@ fn holds(tag: u8) -> bool {
     tag & 0xf8 == 0x10
 }
 
-fn note_object(mut s: Survey, source: u32, n: Container) {
-    if n.ids != n.ends {
-        list.push(
-            mut s.objects,
-            IdRun(source: source, at: int.narrow(n.ids), count: int.narrow(n.count)),
-        )
-    }
-}
-
 // Marks a base subtree's names and returns how many containers deep it is.
 fn survey_base(raw: Bytes, wi: u64, pos: u64, room: u64, mut s: Survey) -> u64 {
     if room == 0 {
         return TOO_DEEP
     }
     let n = frame(raw, pos, wi)
-    note_object(mut s, 0, n)
-    if wi == 1 {
-        for id in list.slice(raw, n.ids, n.ends) {
-            s.ids[int.widen(id)] = 0
-        }
-    } else if n.ids != n.ends {
-        for i in 0u64 .. n.count {
-            s.ids[word(raw, n.ids + i * wi, wi)] = 0
+    if n.ids != n.ends {
+        list.push(mut s.base_objects, (int.narrow(n.ids), int.narrow(n.count)))
+        if wi == 1 {
+            for id in list.slice(raw, n.ids, n.ends) {
+                s.ids[int.widen(id)] = 0
+            }
+        } else {
+            for i in 0u64 .. n.count {
+                s.ids[word(raw, n.ids + i * wi, wi)] = 0
+            }
         }
     }
     let mut height = 1u64
@@ -114,11 +108,14 @@ fn survey_source(d: Draft, source: u32, pos: u64, room: u64, mut s: Survey) -> u
     if room == 0 {
         return TOO_DEEP
     }
-    let raw = view d.data
+    let raw = bytes_of(d, source)
     let from = view d.sources[int.widen(source) - 1]
     let n = frame(raw, pos, from.id_width)
-    note_object(mut s, source, n)
     if n.ids != n.ends {
+        list.push(
+            mut s.incoming_objects,
+            IdRun(source: source, at: int.narrow(n.ids), count: int.narrow(n.count)),
+        )
         for i in 0u64 .. n.count {
             let id = word(raw, n.ids + i * from.id_width, from.id_width)
             s.ids[int.widen(from.names[id])] = 0
@@ -152,7 +149,7 @@ fn survey_slot(d: Draft, m: Slot, room: u64, mut s: Survey) -> u64 {
         }
         return survey_base(d.raw, d.dict.id_width, at, room, mut s)
     }
-    if !holds(d.data[at]) {
+    if !holds(bytes_of(d, m.source)[at]) {
         return 0
     }
     s.sized = s.sized && d.sources[int.widen(m.source) - 1].id_width == s.id_width
@@ -208,6 +205,9 @@ fn order_added(d: Draft, mut same_as: List[u32]) -> List[u32] {
     let mut order: List[u32] = list.with_capacity(list.len(d.added))
     for i in 0u64 .. list.len(d.added) {
         list.push(mut order, int.narrow(d.dict.count + i))
+    }
+    if d.ordered_input {
+        return take order
     }
     list.sort(
         mut order,
@@ -342,7 +342,11 @@ fn put_dictionary(d: Draft, names: Names, w: u64, mut out: Bytes) {
     }
     for run in names.runs {
         if run.count == 0 {
-            list.append(mut out, list.slice(d.text, run.start, run.stop))
+            if d.ordered_input {
+                list.append(mut out, list.slice(bytes_of(d, 1), run.start, run.stop))
+            } else {
+                list.append(mut out, list.slice(d.text, run.start, run.stop))
+            }
         } else {
             list.append(mut out, list.slice(d.raw, run.start, run.stop))
         }
@@ -475,32 +479,16 @@ fn emit_resized(
     }
 }
 
-// Writes the new IDs of the objects which are copied from the base, or from the
-// draft's own bytes. They are as wide as the old ones, and read from the old
-// bytes because an object may repeat.
-fn relabel(d: Draft, s: Survey, base: bool, mut image: Bytes) {
-    let wi = s.id_width
-    for o in s.objects {
-        if (o.source == 0) != base || s.modes[int.widen(o.source)] != RELABEL {
-            continue
+// A copied object can repeat, so always read IDs from the original bytes.
+fn relabel_range(raw: Bytes, ids: List[u32], start: u64, count: u64, wi: u64, mut image: Bytes) {
+    if wi == 1 {
+        for i in start .. start + count {
+            image[i] = int.truncate(ids[int.widen(raw[i])])
         }
-        let raw = bytes_of(d, o.source)
-        let ids = if base {
-            view s.ids
-        } else {
-            view d.sources[int.widen(o.source) - 1].names
-        }
-        let start: u64 = int.widen(o.at)
-        let count: u64 = int.widen(o.count)
-        if wi == 1 {
-            for i in start .. start + count {
-                image[i] = int.truncate(ids[int.widen(raw[i])])
-            }
-        } else {
-            for i in 0u64 .. count {
-                let at = start + i * wi
-                set_word(mut image, at, wi, int.widen(ids[word(raw, at, wi)]))
-            }
+    } else {
+        for i in 0u64 .. count {
+            let at = start + i * wi
+            set_word(mut image, at, wi, int.widen(ids[word(raw, at, wi)]))
         }
     }
 }
@@ -627,7 +615,8 @@ fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
         sized: false,
         widths: list.new(),
         modes: list.with_capacity(list.len(d.sources) + 2),
-        objects: list.new(),
+        base_objects: list.new(),
+        incoming_objects: list.new(),
     )
     let blank = Extent(size: 0, width: 0, height: 0, first: 0, last: 0)
     list.fill(mut s.extents, list.len(d.nodes), blank)
@@ -677,16 +666,31 @@ fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
     whole.size = int.narrow(size)
     let mut fresh_base: Bytes = list.new()
     let mut base_image = d.raw
-    if s.modes[0] == RELABEL {
+    if s.modes[0] == RELABEL && !list.is_empty(s.base_objects) {
         list.append(mut fresh_base, d.raw)
-        relabel(d, s, true, mut fresh_base)
+        for o in s.base_objects {
+            relabel_range(d.raw, s.ids, int.widen(o.0), int.widen(o.1), s.id_width, mut fresh_base)
+        }
         base_image = view fresh_base
     }
     let mut fresh_data: Bytes = list.new()
-    let mut data_image = view d.data
-    if list.find_byte(s.modes, 1, list.len(s.modes), RELABEL) != None {
-        list.append(mut fresh_data, d.data)
-        relabel(d, s, false, mut fresh_data)
+    let mut data_image = bytes_of(d, 1)
+    if !list.is_empty(s.incoming_objects)
+        && list.find_byte(s.modes, 1, list.len(s.modes), RELABEL) != None {
+        list.append(mut fresh_data, data_image)
+        for o in s.incoming_objects {
+            let at: u64 = int.widen(o.source)
+            if s.modes[at] == RELABEL {
+                relabel_range(
+                    data_image,
+                    d.sources[at - 1].names,
+                    int.widen(o.at),
+                    int.widen(o.count),
+                    s.id_width,
+                    mut fresh_data,
+                )
+            }
+        }
         data_image = view fresh_data
     }
     let images = Images(base: base_image, data: data_image)

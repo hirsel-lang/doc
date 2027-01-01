@@ -1710,6 +1710,29 @@ fn gen_patch_case() -> std.prop.Gen[(Tree, Tree)] {
     )
 }
 
+fn merge_against_draft(base: doc.Doc, changes: doc.Doc, merged: doc.Doc) -> Result[(), String] {
+    let mut d = doc.draft(doc.root(base), doc.limits())
+    doc.merge(mut d, doc.root(changes)) ?=> |_| "draft merge refused"
+    let staged = doc.finish_edit(take d) ?=> |_| "draft merge did not finish"
+    if doc.canonical(staged) != doc.canonical(merged) {
+        return Error("merge and draft merge produced different canonical bytes")
+    }
+    let mut limited = doc.limits()
+    limited.max_bytes = list.len(doc.canonical(merged)) - 1
+    let Error(Limit(TooLarge(_))) = doc.merged(doc.root(base), doc.root(changes), limited) else {
+        return Error("merge exceeded its byte limit")
+    }
+    let height = tree_height(model(doc.canonical(merged)))
+    if height > 0 {
+        let mut shallow = doc.limits()
+        shallow.depth = height - 1
+        let Error(Limit(Depth)) = doc.merged(doc.root(base), doc.root(changes), shallow) else {
+            return Error("merge exceeded its depth limit")
+        }
+    }
+    Ok(())
+}
+
 @test
 fn d13_patch_model_laws() -> Result[(), ()] {
     if !patch_case("{\"a\":1}", "[{\"op\":\"remove\",\"path\":\"\"}]", None) {
@@ -1777,6 +1800,44 @@ fn d13_patch_model_laws() -> Result[(), ()] {
             fail("deleting a name across a dictionary or container width boundary")
         }
     }
+    if !merge_case(
+        "{\"a\":{\"a\":1},\"b\":{\"c\":2},\"x\":0}",
+        "{\"a\":{\"a\":null,\"same\":[{\"z\":null}]},\"b\":{\"same\":2},\"x\":{\"same\":3,\"z\":null}}",
+        "{\"a\":{\"same\":[{\"z\":null}]},\"b\":{\"c\":2,\"same\":2},\"x\":{\"same\":3}}",
+    ) {
+        fail("repeated merge names, object deletions and nulls inside arrays must stay distinct")
+    }
+    if !patch_case(
+        "{\"a\":[1,2,3],\"b\":[]}",
+        "[{\"op\":\"replace\",\"path\":\"/a/0\",\"value\":4},{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b\"},{\"op\":\"move\",\"from\":\"/a/1\",\"path\":\"/a/2\"}]",
+        Some("{\"a\":[4,3,2],\"b\":[4,2,3]}"),
+    ) {
+        fail("move must resolve its target after removing from an edited shared parent")
+    }
+    let mut ms: List[(String, Tree)] = list.new()
+    let mut ops: List[Tree] = list.new()
+    for key in [
+        "abcdefg",
+        "abcdefg\0",
+        "abcdefga",
+        "abcdefgaa",
+        "abcdefg{",
+        "abcdefg|",
+        "abcdefg}",
+        "abcdefgé",
+    ] {
+        let n = list.len(ms)
+        list.push(mut ms, (string.from(key), Unsigned(n)))
+        list.push(
+            mut ops,
+            Fields([("op", Text("test")), ("path", Text("/\(key)")), ("value", Unsigned(n))]),
+        )
+    }
+    let base = tree_to_doc(Fields(take ms))
+    let reads = tree_to_doc(Items(take ops))
+    let Ok(Some(_)) = verify_patch_against_model(base, reads) else {
+        fail("member lookup confused an eight-byte name with its prefix, continuation or neighbor")
+    }
     let mut cfg = std.prop.config()
     cfg.seed = 0x5061746368
     cfg.cases = 400
@@ -1806,7 +1867,7 @@ fn d13_patch_model_laws() -> Result[(), ()] {
             if doc.canonical(merged) != doc.canonical(wanted) {
                 return Error("merge differed from the RFC's definition")
             }
-            Ok(())
+            merge_against_draft(base, changes, merged)
         },
     )
 }

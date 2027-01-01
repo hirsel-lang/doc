@@ -1,7 +1,7 @@
 pub type EditError: shareable = Operation(u64, String) | Limit(BuildError)
 
 // A member or element of an edited container. Its value is a subtree of the
-// base (source 0), a subtree of the draft's own bytes, or an edited container.
+// base (source 0), an incoming value, or an edited container.
 // Names below the base dictionary's count are its IDs, and the rest are added.
 type Slot: key {
     name: u32,
@@ -12,7 +12,7 @@ type Slot: key {
 
 const EDITED: u32 = 0xffffffff
 
-// A dictionary whose subtrees were copied into the draft's bytes, by name.
+// A dictionary for incoming subtrees, by name.
 type Source {
     id_width: u64,
     names: List[u32]
@@ -45,6 +45,9 @@ pub opaque scoped type Draft {
     cap: Limits,
     same_names: bool,
     data: Bytes,
+    // Standalone edits can borrow all incoming values until seal.
+    input: Option[View[Bytes]],
+    ordered_input: bool,
     sources: List[Source],
     added: List[Added],
     text: Bytes,
@@ -79,6 +82,8 @@ pub fn draft(base: DocView, l: Limits) -> Draft in base {
         ),
         same_names: base.at == base.dict.root && l.depth >= MAX_DEPTH,
         data: list.new(),
+        input: None,
+        ordered_input: false,
         sources: list.new(),
         added: list.new(),
         text: list.new(),
@@ -98,10 +103,12 @@ pub fn draft(base: DocView, l: Limits) -> Draft in base {
 
 fn bytes_of(d: Draft, source: u32) -> View[Bytes] in d {
     if source == 0 {
-        d.raw
-    } else {
-        d.data
+        return d.raw
     }
+    if let Some(raw) = d.input {
+        return raw
+    }
+    view d.data
 }
 
 fn id_width_of(d: Draft, source: u32) -> u64 {
@@ -135,13 +142,20 @@ fn text_of(d: Draft, name: u32) -> View[Bytes] in d {
     list.slice(d.text, start, start + int.widen(a.size))
 }
 
-// Seven bytes in comparison order, then the length capped at eight.
-// Equal prefixes are conclusive for short names, including embedded zeros.
+// Seven bytes in comparison order, then a rank. Short names rank by
+// length, even with embedded zeros. Longer names rank by the next byte,
+// with an odd rank for continuations and for the saturated tail.
 fn head_of(raw: Bytes, start: u64, stop: u64) -> u64 {
     let size = stop - start
     if size >= 8 {
         let first: u64 = list.word_be(raw, start)
-        return first & 0xffffffffffffff00 | 8
+        let digit = std.order.min(8 + 2 * (first & 255), 255)
+        let rank = if size == 8 {
+            digit
+        } else {
+            digit | 1
+        }
+        return first & 0xffffffffffffff00 | rank
     }
     if size == 0 {
         return 0
@@ -167,6 +181,10 @@ fn short_head(raw: Bytes, start: u64, stop: u64, size: u64, shift: u64) -> u64 {
     int.widen(raw[start]) << 56 | size
 }
 
+fn exact_head(head: u64) -> bool {
+    head & 255 < 8 || head & 1 == 0
+}
+
 // Prepares about this many lookups.
 fn expect_lookups(mut d: Draft, count: u64) {
     if list.len(d.heads) != 0 || count * 8 < d.dict.count {
@@ -186,7 +204,7 @@ fn expect_lookups(mut d: Draft, count: u64) {
     }
 }
 
-// Orders a name of the draft against a token whose first eight bytes are `head`.
+// Orders a name of the draft against a token with the given prefix rank.
 fn name_order(d: Draft, name: u32, token: Bytes, head: u64) -> Order {
     let id: u64 = int.widen(name)
     if id >= d.dict.count {
@@ -208,7 +226,7 @@ fn text_order(raw: Bytes, start: u64, stop: u64, token: Bytes, head: u64) -> Ord
             Greater
         }
     }
-    if list.len(token) < 8 {
+    if exact_head(head) {
         return Equal
     }
     list.compare_bytes(list.slice(raw, start, stop), token)
@@ -231,7 +249,7 @@ fn name_for(mut d: Draft, text: Bytes) -> u32 {
                 hi = mid
                 continue
             }
-            if list.len(text) < 8 {
+            if exact_head(head) {
                 return int.narrow(mid)
             }
         }
@@ -282,7 +300,7 @@ fn adopt_names(mut d: Draft, v: DocView, source: u64) {
     }
 }
 
-// Copies a value into the draft. Values from one dictionary share its source
+// Adopts a value. Values from one dictionary share its source
 // once `room`, the bytes that may use it, pays for its table of names.
 fn adopt(mut d: Draft, v: DocView, mut source: u32, room: u64) -> Result[Slot, EditError] {
     if !v.checked || list.len(v.raw) > d.cap.max_bytes || d.cap.depth < MAX_DEPTH {
@@ -301,8 +319,12 @@ fn adopt(mut d: Draft, v: DocView, mut source: u32, room: u64) -> Result[Slot, E
         list.push(mut d.sources, Source(id_width: v.dict.id_width, names: take names))
         source = int.narrow(list.len(d.sources))
     }
-    let at = list.len(d.data)
     let size = v.limit - v.at
+    let at = if let None = d.input {
+        list.len(d.data)
+    } else {
+        v.at
+    }
     if at + size > MAX_BYTES {
         return Error(Limit(TooLarge(at + size)))
     }
@@ -310,7 +332,9 @@ fn adopt(mut d: Draft, v: DocView, mut source: u32, room: u64) -> Result[Slot, E
         adopt_names(mut d, v, int.widen(source) - 1)
         d.same_names = false
     }
-    list.append(mut d.data, list.slice(v.raw, v.at, v.limit))
+    if let None = d.input {
+        list.append(mut d.data, list.slice(v.raw, v.at, v.limit))
+    }
     Ok(Slot(
         name: NO_NODE,
         source: std.order.max(source, 1),
@@ -441,6 +465,24 @@ fn open_slot(mut d: Draft, s: Slot) -> Option[u32] {
 // Where a member with this name is or would go, and whether it is there.
 fn find_slot(d: Draft, slots: List[Slot], token: Bytes, from: u64) -> (u64, bool) {
     let head = head_of(token, 0, list.len(token))
+    if exact_head(head) && !list.is_empty(d.heads) && from < list.len(slots) {
+        let mut first = from
+        let mut count = list.len(slots) - from
+        while count > 1 {
+            let half = count >> 1
+            let mid = first + half
+            if d.heads[int.widen(slots[mid].name)] <= head {
+                first = mid
+            }
+            count -= half
+        }
+        let current = d.heads[int.widen(slots[first].name)]
+        return if current < head {
+            (first + 1, false)
+        } else {
+            (first, current == head)
+        }
+    }
     let mut lo = from
     let mut hi = list.len(slots)
     while lo < hi {
@@ -455,9 +497,6 @@ fn find_slot(d: Draft, slots: List[Slot], token: Bytes, from: u64) -> (u64, bool
             if mine > head {
                 hi = mid
                 continue
-            }
-            if list.len(token) < 8 {
-                return (mid, true)
             }
         }
         match name_order(d, name, token, head) {
@@ -514,6 +553,10 @@ fn lookup(d: Draft, p: Bytes) -> Result[Slot, EditError] {
     let Some(escaped) = path_escapes(p) else {
         return Error(refused(d, p))
     }
+    lookup_valid(d, p, escaped)
+}
+
+fn lookup_valid(d: Draft, p: Bytes, escaped: bool) -> Result[Slot, EditError] {
     let Some(start) = d.current else {
         return Error(refused(d, p))
     }
@@ -576,7 +619,7 @@ fn member_of(d: Draft, s: Slot, token: Bytes, escaped: bool) -> Option[Slot] {
                 hi = mid
                 continue
             }
-            if list.len(token) < 8 {
+            if exact_head(head) {
                 return Some(slot_at(d, s, n, mid))
             }
         }
@@ -645,13 +688,25 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
     let Some(escaped) = path_escapes(p) else {
         return Error(refused(d, p))
     }
+    let _ = edit_path(mut d, p, escaped, op, incoming)?
+    Ok(())
+}
+
+fn edit_path(
+    mut d: Draft,
+    p: Bytes,
+    escaped: bool,
+    op: u8,
+    incoming: Option[Slot],
+) -> Result[Option[Slot], EditError] {
     if list.len(p) == 0 {
         if op != ADD && d.current == None {
             return Error(refused(d, p))
         }
         d.same_names = false
+        let old = d.current
         d.current = incoming
-        return Ok(())
+        return Ok(old)
     }
     let Some(top) = d.current else {
         return Error(refused(d, p))
@@ -701,6 +756,7 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
     if let Some(value) = incoming {
         gain = min_size(d, value)
     }
+    let mut removed: Option[Slot] = None
     if found.1 && (op != ADD || obj) {
         let old = d.nodes[node].slots[i]
         loss = min_size(d, old)
@@ -710,7 +766,7 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
                 d.same_names = false
             }
             loss += slot_cost(obj)
-            let _ = std.list.remove(mut d.nodes[node].slots, i)
+            removed = Some(std.list.remove(mut d.nodes[node].slots, i))
         } else {
             if !atom {
                 d.same_names = false
@@ -738,7 +794,7 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
         resettle(mut d, above.0, d.nodes[int.widen(here)].least, above.1)?
         here = above.0
     }
-    Ok(())
+    Ok(removed)
 }
 
 fn renamed(s: Slot, name: u32) -> Slot {
@@ -768,6 +824,13 @@ pub fn finish_edit(take d: Draft) -> Result[Doc, EditError] {
     }
     let Some(top) = d.current else {
         return Error(Operation(d.calls, ""))
+    }
+    if d.same_names
+        && top.source == 0
+        && int.widen(top.at) == d.dict.root
+        && d.dict.root + int.widen(top.size) == list.len(d.raw)
+        && list.len(d.raw) <= d.cap.max_bytes {
+        return Ok(Doc(raw: clone(d.raw)))
     }
     seal(mut d, top)
 }
@@ -809,30 +872,35 @@ pub fn remove(mut d: Draft, p: String) -> Result[(), EditError] {
 }
 
 fn relocate(mut d: Draft, source: Bytes, target: Bytes, moving: bool) -> Result[(), EditError] {
-    if path_escapes(source) == None {
+    let Some(escaped_source) = path_escapes(source) else {
         return Error(refused(d, source))
     }
-    if path_escapes(target) == None {
+    let Some(escaped_target) = path_escapes(target) else {
         return Error(refused(d, target))
     }
-    let s = lookup(d, source)?
-    if moving {
+    let s = if moving {
         let size = list.len(source)
         if std.list.starts_with(target, source)
             && (list.len(target) == size || target[size] == b'/') {
+            let _ = lookup_valid(d, source, escaped_source)?
             if list.len(target) == size {
                 return Ok(())
             }
             return Error(refused(d, target))
         }
-        update(mut d, source, REMOVE, None)?
-    } else if s.source == EDITED {
-        d.nodes[int.widen(s.at)].shared = true
+        option.unwrap(edit_path(mut d, source, escaped_source, REMOVE, None)?)
+    } else {
+        let value = lookup_valid(d, source, escaped_source)?
+        if value.source == EDITED {
+            d.nodes[int.widen(value.at)].shared = true
+        }
+        value
     }
     if !is_atom(d, s) {
         d.same_names = false
     }
-    update(mut d, target, ADD, Some(s))
+    let _ = edit_path(mut d, target, escaped_target, ADD, Some(s))?
+    Ok(())
 }
 
 fn transfer(mut d: Draft, source: String, target: String, moving: bool) -> Result[(), EditError] {
