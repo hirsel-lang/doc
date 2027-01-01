@@ -62,7 +62,7 @@ fn unexpected_drop(
 }
 
 @test
-fn projector_shreds_order_lines(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+fn projector_shreds_order_lines(clock: Clock, random: Random) -> Result[(), store.Error] {
     let mut db = result
         .unwrap(store.memory(
         clock,

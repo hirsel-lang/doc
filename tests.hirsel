@@ -848,7 +848,7 @@ fn default_terms(_key: u64, document: doc.Doc) -> Result[List[doc.Term], Capacit
 }
 
 @test
-fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.Error] {
     let mut db = result
         .unwrap(store.memory(
         clock,

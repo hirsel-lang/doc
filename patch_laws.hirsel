@@ -1756,6 +1756,27 @@ fn d13_patch_model_laws() -> Result[(), ()] {
     ) {
         fail("names with the same first eight bytes must stay distinct")
     }
+    if !merge_case(
+        "{\"\":1,\"a\":2,\"a\\u0000\":3,\"abcdefg\":4,\"abcdefg0\":5,\"abcdefg1\":6}",
+        "{\"a\":null,\"a\\u0000\":7,\"abcdefg\\u0000\":8,\"abcdefg1\":9}",
+        "{\"\":1,\"a\\u0000\":7,\"abcdefg\":4,\"abcdefg\\u0000\":8,\"abcdefg0\":5,\"abcdefg1\":9}",
+    ) {
+        fail("padded short member names and longer continuations must stay distinct")
+    }
+    for n in [255u64, 256u64, 13107u64] {
+        let raw = indexed_object(n)
+        let input = result.unwrap(doc.stored(raw))
+        let changes = tree_to_doc(Fields([(boundary_name(n), Unsigned(n % 64))]))
+        let grown = result.unwrap(doc.merged(input, doc.root(changes), doc.limits()))
+        if doc.canonical(grown) != indexed_object(n + 1) {
+            fail("adding a name across a dictionary or container width boundary")
+        }
+        let drop = tree_to_doc(Fields([(boundary_name(n), Nil)]))
+        let shrunk = result.unwrap(doc.merged(doc.root(grown), doc.root(drop), doc.limits()))
+        if doc.canonical(shrunk) != raw {
+            fail("deleting a name across a dictionary or container width boundary")
+        }
+    }
     let mut cfg = std.prop.config()
     cfg.seed = 0x5061746368
     cfg.cases = 400

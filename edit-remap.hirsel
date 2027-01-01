@@ -49,32 +49,18 @@ const RESIZE: u8 = 2
 
 const TOO_DEEP: u64 = 0xffffffffffffffff
 
-// Neighbouring names' text, in the base dictionary or the added names.
+// A range of consecutive names in the base, or a single added name.
 type TextRun {
     start: u64,
     stop: u64,
-    added: bool
+    first: u32,
+    count: u32
 }
 
-// The new dictionary: where each name's text ends, and the text.
 type Names {
-    ends: List[u32],
+    count: u64,
     runs: List[TextRun],
     bytes_used: u64
-}
-
-// A container already known to be valid.
-fn frame(raw: Bytes, pos: u64, wi: u64) -> Container {
-    let tag = raw[pos]
-    let w = tag_width(tag & 3)
-    let n = word(raw, pos + 1, w)
-    let ids = pos + 1 + w
-    let ends = if tag >= 0x14 {
-        ids + n * wi
-    } else {
-        ids
-    }
-    Container(count: n, width: w, ids: ids, ends: ends, children: ends + n * w)
 }
 
 // Whether a value already known to be valid is a container.
@@ -247,10 +233,21 @@ fn order_added(d: Draft, mut same_as: List[u32]) -> List[u32] {
     take distinct
 }
 
-// Notes the base text from `start` to `stop`, unless it is empty.
-fn close_run(mut names: Names, start: u64, stop: u64) {
-    if start != stop {
-        list.push(mut names.runs, TextRun(start: start, stop: stop, added: false))
+fn close_run(d: Draft, mut names: Names, first: u64, last: u64) {
+    if first < last {
+        let w = d.dict.width
+        let start = d.dict.keys + previous_end(d.raw, 1 + w, w, first)
+        let stop = d.dict.keys + previous_end(d.raw, 1 + w, w, last)
+        list.push(
+            mut names.runs,
+            TextRun(
+                start: start,
+                stop: stop,
+                first: int.narrow(first),
+                count: int.narrow(last - first),
+            ),
+        )
+        names.bytes_used += stop - start
     }
 }
 
@@ -272,16 +269,9 @@ fn number_names(d: Draft, mut s: Survey) -> Names {
             s.ids[int.widen(same_as[i])] = 0
         }
     }
-    let mut names = Names(
-        ends: list.with_capacity(base + list.len(added)),
-        runs: list.new(),
-        bytes_used: 0,
-    )
-    // Base names from `run` to `stop` are chosen but not yet noted.
-    let w = d.dict.width
+    let mut names = Names(count: 0, runs: list.new(), bytes_used: 0)
     let mut next = 0u64
-    let mut run = d.dict.keys
-    let mut stop = run
+    let mut run = 0u64
     let mut due = due_after(d, added, next)
     for id in 0u64 .. base + 1 {
         while due == id {
@@ -289,31 +279,31 @@ fn number_names(d: Draft, mut s: Survey) -> Names {
             next += 1
             due = due_after(d, added, next)
             if s.ids[name] != NO_NODE {
-                s.ids[name] = int.narrow(list.len(names.ends))
-                close_run(mut names, run, stop)
-                run = stop
+                s.ids[name] = int.narrow(names.count)
+                close_run(d, mut names, run, id)
+                run = id
                 let a = d.added[name - base]
                 let from: u64 = int.widen(a.start)
                 let size: u64 = int.widen(a.size)
-                list.push(mut names.runs, TextRun(start: from, stop: from + size, added: true))
+                list.push(
+                    mut names.runs,
+                    TextRun(start: from, stop: from + size, first: 0, count: 0),
+                )
                 names.bytes_used += size
-                list.push(mut names.ends, int.truncate(names.bytes_used))
+                names.count += 1
             }
         }
         if id < base {
-            let start = stop
-            stop = d.dict.keys + word(d.raw, 1 + w + id * w, w)
             if s.ids[id] != NO_NODE {
-                s.ids[id] = int.narrow(list.len(names.ends))
-                names.bytes_used += stop - start
-                list.push(mut names.ends, int.truncate(names.bytes_used))
+                s.ids[id] = int.narrow(names.count)
+                names.count += 1
             } else {
-                close_run(mut names, run, start)
-                run = stop
+                close_run(d, mut names, run, id)
+                run = id + 1
             }
         }
     }
-    close_run(mut names, run, stop)
+    close_run(d, mut names, run, base)
     for i in 0u64 .. list.len(same_as) {
         s.ids[base + i] = s.ids[int.widen(same_as[i])]
     }
@@ -322,12 +312,36 @@ fn number_names(d: Draft, mut s: Survey) -> Names {
 
 fn put_dictionary(d: Draft, names: Names, w: u64, mut out: Bytes) {
     list.push(mut out, 0x10 + width_code(w))
-    put_word(mut out, w, list.len(names.ends))
-    for end in names.ends {
-        put_word(mut out, w, int.widen(end))
+    put_word(mut out, w, names.count)
+    let mut written = 0u64
+    let old = d.dict.width
+    for run in names.runs {
+        let next = written + (run.stop - run.start)
+        if run.count <= 1 {
+            put_word(mut out, w, next)
+        } else {
+            let first = 1 + old + old * int.widen(run.first)
+            let count: u64 = int.widen(run.count)
+            let start = run.start - d.dict.keys
+            if old == w && written == start {
+                list.append(mut out, list.slice(d.raw, first, first + old * count))
+            } else if old == 2 && w == 2 {
+                for i in 0u64 .. count {
+                    let end: u16 = list.word_le(d.raw, first + 2 * i)
+                    let shifted: u16 = int.narrow(written + int.widen(end) - start)
+                    list.put_word_le(mut out, shifted)
+                }
+            } else {
+                for i in 0u64 .. count {
+                    let end = word(d.raw, first + old * i, old)
+                    put_word(mut out, w, written + end - start)
+                }
+            }
+        }
+        written = next
     }
     for run in names.runs {
-        if run.added {
+        if run.count == 0 {
             list.append(mut out, list.slice(d.text, run.start, run.stop))
         } else {
             list.append(mut out, list.slice(d.raw, run.start, run.stop))
@@ -572,7 +586,10 @@ fn emit_node(d: Draft, images: Images, at: u64, s: Survey, mut next: u64, mut ou
 fn settle_sources(mut d: Draft, mut s: Survey, wi: u64) {
     let mut same = true
     for id in 0u64 .. d.dict.count {
-        same = same && (s.ids[id] == NO_NODE || int.widen(s.ids[id]) == id)
+        if s.ids[id] != NO_NODE && int.widen(s.ids[id]) != id {
+            same = false
+            break
+        }
     }
     list.push(mut s.modes, mode_of(d.dict.id_width == wi, same))
     for i in 0u64 .. list.len(d.sources) {
@@ -614,7 +631,7 @@ fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
     )
     let blank = Extent(size: 0, width: 0, height: 0, first: 0, last: 0)
     list.fill(mut s.extents, list.len(d.nodes), blank)
-    let mut names = Names(ends: list.new(), runs: list.new(), bytes_used: 0)
+    let mut names = Names(count: 0, runs: list.new(), bytes_used: 0)
     let mut wd = d.dict.width
     let mut head = d.dict.root
     if d.same_names {
@@ -632,7 +649,7 @@ fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
         if names.bytes_used > d.cap.max_bytes {
             return Error(Limit(TooLarge(names.bytes_used)))
         }
-        let count = list.len(names.ends)
+        let count = names.count
         let wi = if count == 0 {
             1
         } else {
@@ -665,9 +682,14 @@ fn seal(mut d: Draft, take top: Slot) -> Result[Doc, EditError] {
         relabel(d, s, true, mut fresh_base)
         base_image = view fresh_base
     }
-    let mut data_image: Bytes = clone(d.data)
-    relabel(d, s, false, mut data_image)
-    let images = Images(base: base_image, data: view data_image)
+    let mut fresh_data: Bytes = list.new()
+    let mut data_image = view d.data
+    if list.find_byte(s.modes, 1, list.len(s.modes), RELABEL) != None {
+        list.append(mut fresh_data, d.data)
+        relabel(d, s, false, mut fresh_data)
+        data_image = view fresh_data
+    }
+    let images = Images(base: base_image, data: data_image)
     let mut out: Bytes = list.with_capacity(total)
     if d.same_names {
         list.append(mut out, list.slice(d.raw, 0, head))

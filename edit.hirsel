@@ -48,7 +48,7 @@ pub opaque scoped type Draft {
     sources: List[Source],
     added: List[Added],
     text: Bytes,
-    // Each name's first eight bytes, once there are enough lookups to pay for them.
+    // Ordered name prefixes, once there are enough lookups to pay for them.
     heads: List[u64],
     nodes: List[Node],
     // The nodes above the edited one, each with its child's least size before the edit.
@@ -135,24 +135,36 @@ fn text_of(d: Draft, name: u32) -> View[Bytes] in d {
     list.slice(d.text, start, start + int.widen(a.size))
 }
 
-// The first eight bytes in comparison order, with zeros past the end.
+// Seven bytes in comparison order, then the length capped at eight.
+// Equal prefixes are conclusive for short names, including embedded zeros.
 fn head_of(raw: Bytes, start: u64, stop: u64) -> u64 {
     let size = stop - start
     if size >= 8 {
-        return list.word_be(raw, start)
+        let first: u64 = list.word_be(raw, start)
+        return first & 0xffffffffffffff00 | 8
     }
     if size == 0 {
         return 0
     }
+    let shift = 64 - 8 * size
     if stop >= 8 {
         let tail: u64 = list.word_be(raw, stop - 8)
-        return tail << (64 - 8 * size)
+        return tail << shift | size
     }
-    let mut head = 0u64
-    for i in start .. stop {
-        head = head << 8 | int.widen(raw[i])
+    short_head(raw, start, stop, size, shift)
+}
+
+fn short_head(raw: Bytes, start: u64, stop: u64, size: u64, shift: u64) -> u64 {
+    if size >= 4 {
+        let first: u32 = list.word_be(raw, start)
+        let tail: u32 = list.word_be(raw, stop - 4)
+        return int.widen(first) << 32 | int.widen(tail) << shift | size
     }
-    head << (64 - 8 * size)
+    if size >= 2 {
+        let first: u16 = list.word_be(raw, start)
+        return int.widen(first) << 48 | int.widen(raw[stop - 1]) << shift | size
+    }
+    int.widen(raw[start]) << 56 | size
 }
 
 // Prepares about this many lookups.
@@ -196,8 +208,8 @@ fn text_order(raw: Bytes, start: u64, stop: u64, token: Bytes, head: u64) -> Ord
             Greater
         }
     }
-    if stop - start <= 8 && list.len(token) <= 8 {
-        return std.order.compare(stop - start, list.len(token))
+    if list.len(token) < 8 {
+        return Equal
     }
     list.compare_bytes(list.slice(raw, start, stop), token)
 }
@@ -218,6 +230,9 @@ fn name_for(mut d: Draft, text: Bytes) -> u32 {
             if mine > head {
                 hi = mid
                 continue
+            }
+            if list.len(text) < 8 {
+                return int.narrow(mid)
             }
         }
         match name_order(d, int.narrow(mid), text, head) {
@@ -354,6 +369,9 @@ fn slot_at(d: Draft, s: Slot, n: Container, i: u64) -> Slot {
 }
 
 fn container_of(d: Draft, s: Slot) -> Container {
+    if d.checked && s.source == 0 {
+        return frame(d.raw, int.widen(s.at), d.dict.id_width)
+    }
     let at: u64 = int.widen(s.at)
     result
         .unwrap(container(
@@ -362,6 +380,10 @@ fn container_of(d: Draft, s: Slot) -> Container {
         at + int.widen(s.size),
         id_width_of(d, s.source),
     ))
+}
+
+fn editable(d: Draft, s: Slot) -> bool {
+    s.source == EDITED && !d.nodes[int.widen(s.at)].shared
 }
 
 // The node to edit in place of s, or None when s is not a container.
@@ -433,6 +455,9 @@ fn find_slot(d: Draft, slots: List[Slot], token: Bytes, from: u64) -> (u64, bool
             if mine > head {
                 hi = mid
                 continue
+            }
+            if list.len(token) < 8 {
+                return (mid, true)
             }
         }
         match name_order(d, name, token, head) {
@@ -551,6 +576,9 @@ fn member_of(d: Draft, s: Slot, token: Bytes, escaped: bool) -> Option[Slot] {
                 hi = mid
                 continue
             }
+            if list.len(token) < 8 {
+                return Some(slot_at(d, s, n, mid))
+            }
         }
         match name_order(d, name, token, head) {
             Equal => return Some(slot_at(d, s, n, mid)),
@@ -628,12 +656,15 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
     let Some(top) = d.current else {
         return Error(refused(d, p))
     }
-    let Some(start) = open_slot(mut d, top) else {
-        return Error(refused(d, p))
+    let mut here = top.at
+    if !editable(d, top) {
+        let Some(start) = open_slot(mut d, top) else {
+            return Error(refused(d, p))
+        }
+        d.current = Some(Slot(name: NO_NODE, source: EDITED, at: start, size: 0))
+        here = start
     }
-    d.current = Some(Slot(name: NO_NODE, source: EDITED, at: start, size: 0))
     list.clear(mut d.trail)
-    let mut here = start
     let mut slash = 0u64
     let mut stop = token_end(p, 1)
     while stop < list.len(p) {
@@ -645,10 +676,16 @@ fn update(mut d: Draft, p: Bytes, op: u8, incoming: Option[Slot]) -> Result[(), 
         }
         let member = d.nodes[node].slots[found.0]
         let before = min_size(d, member)
-        let Some(next) = open_slot(mut d, member) else {
-            return Error(refused(d, p))
+        let mut next = member.at
+        if !editable(d, member) {
+            let Some(opened) = open_slot(mut d, member) else {
+                return Error(refused(d, p))
+            }
+            next = opened
+            d.nodes[node].slots[
+                found.0
+            ] = Slot(name: member.name, source: EDITED, at: next, size: 0)
         }
-        d.nodes[node].slots[found.0] = Slot(name: member.name, source: EDITED, at: next, size: 0)
         list.push(mut d.trail, (here, before))
         here = next
         slash = stop

@@ -183,7 +183,24 @@ pub fn as_bytes(v: DocView) -> Option[View[Bytes]] in v {
     Some(list.slice(v.raw, v.at + 1 + tag_width(v.raw[v.at] - 13), v.limit))
 }
 
+// A container already known to be valid.
+fn frame(raw: Bytes, pos: u64, wi: u64) -> Container {
+    let tag = raw[pos]
+    let w = tag_width(tag & 3)
+    let n = word(raw, pos + 1, w)
+    let ids = pos + 1 + w
+    let ends = if tag >= 0x14 {
+        ids + n * wi
+    } else {
+        ids
+    }
+    Container(count: n, width: w, ids: ids, ends: ends, children: ends + n * w)
+}
+
 fn contents(v: DocView) -> Container {
+    if v.checked {
+        return frame(v.raw, v.at, v.dict.id_width)
+    }
     result.unwrap(container(v.raw, v.at, v.limit, v.dict.id_width))
 }
 
