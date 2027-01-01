@@ -171,6 +171,10 @@ fn survey_node(d: Draft, at: u64, room: u64, mut s: Survey) -> u64 {
         if node.obj {
             s.ids[int.widen(m.name)] = 0
         }
+        if m.source == 0 && !holds(d.raw[int.widen(m.at)]) {
+            payload += int.widen(m.size)
+            continue
+        }
         let inner = survey_slot(d, m, room - 1, mut s)
         if inner == TOO_DEEP {
             return TOO_DEEP
@@ -552,22 +556,31 @@ fn emit_node(d: Draft, images: Images, at: u64, s: Survey, mut next: u64, mut ou
         put_word(mut out, w, end)
     }
     // Members which were neighbours are copied together.
+    let fixed = s.extents[at].first == s.extents[at].last
     let mut run = Slot(name: 0, source: 0, at: 0, size: 0)
     for m in node.slots {
-        if is_copied(d, m, s) {
-            if m.source == run.source && m.at == run.at + run.size {
-                run.size += m.size
-            } else {
-                emit_run(images, run, mut out)
-                run = m
-            }
+        let copied = if fixed {
+            m.source != EDITED
         } else {
+            is_copied(d, m, s)
+        }
+        if copied && m.source == run.source && m.at == run.at + run.size {
+            run.size += m.size
+            continue
+        }
+        if run.size != 0 {
             emit_run(images, run, mut out)
+        }
+        if copied {
+            run = m
+        } else {
             run.size = 0
             emit_other(d, images, m, s, mut next, mut out)
         }
     }
-    emit_run(images, run, mut out)
+    if run.size != 0 {
+        emit_run(images, run, mut out)
+    }
 }
 
 // Rewrites each source's table as new IDs and decides how its subtrees are copied.

@@ -184,6 +184,7 @@ fn merge_names(mut d: Draft, spec: DocView) {
         let until = spec.dict.keys + word(spec.raw, 1 + ws + i * ws, ws)
         let token = list.slice(spec.raw, from, until)
         let mut name = NO_NODE
+        let first = id
         while id < d.dict.count {
             let stop = d.dict.keys + word(d.raw, 1 + w + id * w, w)
             let order = list.compare_bytes(list.slice(d.raw, start, stop), token)
@@ -195,6 +196,18 @@ fn merge_names(mut d: Draft, spec: DocView) {
             if order == Equal {
                 name = int.narrow(id - 1)
                 break
+            }
+            // After a miss, skip whole blocks of names ending before the sought key.
+            if id == first + 1 {
+                while id + 8 <= d.dict.count {
+                    let end = d.dict.keys + word(d.raw, 1 + (id + 8) * w, w)
+                    let begin = d.dict.keys + word(d.raw, 1 + (id + 7) * w, w)
+                    if list.compare_bytes(list.slice(d.raw, begin, end), token) != Less {
+                        break
+                    }
+                    id += 8
+                    start = end
+                }
             }
         }
         if name == NO_NODE {
@@ -238,7 +251,7 @@ fn merge_ordered(mut d: Draft, previous: Option[Slot], spec: DocView) -> Slot {
     let mut slots: List[Slot] = list.with_capacity(old.count + 1)
     let mut j = 0u64
     let mut begin = old.children
-    let n = contents(spec)
+    let n = frame(spec.raw, spec.at, spec.dict.id_width)
     let mut change = n.children
     let wi = d.dict.id_width
     for i in 0u64 .. n.count + 1 {
@@ -278,10 +291,21 @@ fn merge_ordered(mut d: Draft, previous: Option[Slot], spec: DocView) -> Slot {
             break
         }
         let stop = n.children + word(spec.raw, n.ends + i * n.width, n.width)
-        if spec.raw[change] != 0 {
+        let tag = spec.raw[change]
+        if holds(tag) && tag >= 0x14 {
             let item = subview(spec, (change, stop))
             let value = merge_ordered(mut d, found, item)
             list.push(mut slots, renamed(value, name))
+        } else if tag != 0 {
+            list.push(
+                mut slots,
+                Slot(
+                    name: name,
+                    source: 1,
+                    at: int.narrow(change),
+                    size: int.narrow(stop - change),
+                ),
+            )
         }
         change = stop
     }

@@ -1814,6 +1814,26 @@ fn d13_patch_model_laws() -> Result[(), ()] {
     ) {
         fail("move must resolve its target after removing from an edited shared parent")
     }
+    for n in [52u64, 254u64, 255u64, 256u64, 257u64] {
+        let raw = indexed_object(n)
+        let base = result.unwrap(doc.admit(clone(raw)))
+        let changes = Fields([
+            ("00008", Unsigned(44)),
+            ("00017", Text("short")),
+            ("00018", Nil),
+            ("00035", Items([Fields([("item", Nil)])])),
+            ("00035\0", Binary([1, 2, 3])),
+            ("00051", Fields([("added", Truth(true)), ("unused", Nil)])),
+        ])
+        let incoming = tree_to_doc(changes)
+        let expected = tree_to_doc(tree_merge(Some(model(raw)), changes))
+        let actual = result.unwrap(doc.merged(doc.root(base), doc.root(incoming), doc.limits()))
+        if doc.canonical(actual) != doc.canonical(expected)
+            || doc.canonical(base) != raw
+            || !result.is_ok(merge_against_draft(base, incoming, actual)) {
+            fail("sparse merge changed a skipped name or a replacement at dictionary size \(n)")
+        }
+    }
     let mut ms: List[(String, Tree)] = list.new()
     let mut ops: List[Tree] = list.new()
     for key in [
