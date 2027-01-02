@@ -93,8 +93,7 @@ fn named_child(
     depth: u64,
 ) -> Result[(), ShapeError] {
     let prefix = string.byte_len(s.path)
-    string.push(mut s.path, "/")
-    escape_key(mut s.path, name)
+    std.json_schema.pointer_token(mut s.path, name)
     take_shape(plan, item, v, mut s, depth)?
     string.truncate(mut s.path, prefix)
     Ok(())
@@ -117,8 +116,7 @@ fn array_child(
 
 fn member_problem(s: Shred, name: String, missing: bool) -> ShapeError {
     let mut path = string.from(s.path)
-    string.push(mut path, "/")
-    escape_key(mut path, name)
+    std.json_schema.pointer_token(mut path, name)
     if missing {
         Missing(take path)
     } else {
@@ -273,8 +271,7 @@ fn take_shape(
                                 return Error(wrong(s))
                             }
                             let prefix = string.byte_len(s.path)
-                            string.push(mut s.path, "/")
-                            escape_key(mut s.path, variant.name)
+                            std.json_schema.pointer_token(mut s.path, variant.name)
                             for j in 0u64 .. count {
                                 array_child(
                                     plan,

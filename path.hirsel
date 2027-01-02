@@ -312,14 +312,13 @@ pub fn pointer_at(d: Doc, offset: u64) -> String {
                 lo = mid + 1
             }
         }
-        string.push(mut path, "/")
         if kind(node) == Object {
             let Some(s) = string.view_utf8(name_at(node, n, lo)) else {
                 fail("invalid document key")
             }
-            escape_key(mut path, s)
+            std.json_schema.pointer_token(mut path, s)
         } else {
-            string.push(mut path, "\(lo)")
+            string.push(mut path, "/\(lo)")
         }
         span = span_of(node, n, lo)
     }

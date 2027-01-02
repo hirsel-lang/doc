@@ -401,26 +401,6 @@ fn append_value(mut b: Builder, v: DocView) {
     end(mut b)
 }
 
-fn escape_key(mut path: String, s: String) {
-    let mut start = 0u64
-    let raw = string.as_bytes(s)
-    for i in 0u64 .. list.len(raw) {
-        if raw[i] == b'/' || raw[i] == b'~' {
-            string.push(mut path, string.slice(s, start, i))
-            string.push(
-                mut path,
-                if raw[i] == b'/' {
-                    "~1"
-                } else {
-                    "~0"
-                },
-            )
-            start = i + 1
-        }
-    }
-    string.push(mut path, string.slice(s, start, list.len(raw)))
-}
-
 pub fn finish(take input: Builder) -> Result[Doc, BuildError] {
     finish_input(take input, "")
 }

@@ -187,11 +187,11 @@ fn duplicate_path(nodes: List[BuildNode], names: List[Name], target: u64) -> Str
                 )
             let stop = next_slot(nodes, child_pos)
             if target < stop {
-                string.push(mut path, "/")
                 if obj {
                     let id: u64 = int.widen(nodes[slot].link - MEMBER_SLOT)
-                    escape_key(mut path, names[id].text)
+                    std.json_schema.pointer_token(mut path, names[id].text)
                 } else {
+                    string.push(mut path, "/")
                     string.push(mut path, "\(position)")
                 }
                 pos = child_pos

@@ -184,16 +184,15 @@ fn visit_terms(
         string.truncate(mut path, prefix)
     } else {
         for i in 0u64 .. n.count {
-            string.push(mut path, "/")
             let name = name_at(node, n, i)
-            if list.len(name) > left.term_bytes - string.byte_len(path) {
+            if list.len(name) + 1 > left.term_bytes - string.byte_len(path) {
                 return false
             }
             let s = option.unwrap(string.view_utf8(name))
             if s == "*" {
-                string.push(mut path, "~2")
+                string.push(mut path, "/~2")
             } else {
-                escape_key(mut path, s)
+                std.json_schema.pointer_token(mut path, s)
             }
             let child_size = escaped_size(string.as_bytes(path))
             if !visit_terms(child(node, n, i), mut path, child_size, mut left, visit) {

@@ -113,6 +113,18 @@ fn d5_zero_byte_escaped_lookup() -> Result[(), ()] {
             Error(BadPointer(9)) => true,
             Ok(..) | Error(doc.BadPointer(..) | doc.WildcardLimit(..)) => false
         }
+        let tilde2_in_pointer = match doc.pointer(v, "/~2") {
+            Error(BadPointer(1)) => true,
+            Ok(..) | Error(doc.BadPointer(..) | doc.WildcardLimit(..)) => false
+        }
+        let wild8 = match doc.each(v, "/*/*/*/*/*/*/*/*", scoped fn(_node: doc.DocView) {}) {
+            Ok(()) => true,
+            Error(_) => false,
+        }
+        let wild9 = match doc.each(v, "/*/*/*/*/*/*/*/*/*", scoped fn(_node: doc.DocView) {}) {
+            Error(WildcardLimit(17)) => true,
+            Ok(..) | Error(doc.BadPointer(..) | doc.WildcardLimit(..)) => false,
+        }
         let text_ok = match doc.as_string(tilde_one) {
             Some(s) => s == "é",
             None => false
@@ -124,9 +136,45 @@ fn d5_zero_byte_escaped_lookup() -> Result[(), ()] {
             && doc.contains(v, v)
             && visits == 1
             && bad
+            && tilde2_in_pointer
+            && wild8
+            && wild9
     }
+    let star_doc = result
+        .unwrap(doc.from_json("{\"*\":42,\"items\":[1,2],\"a*b\":9}", Interop, doc.limits()))
+    let sv = doc.root(star_doc)
+    let mut star_hits = 0u64
+    let mut star_sum = 0i64
+    result.unwrap(doc.each(
+        sv,
+        "/~2",
+        scoped fn(node: doc.DocView) {
+            star_hits += 1
+            star_sum += option.unwrap(doc.as_i64(node))
+        },
+    ))
+    let mut arr_hits = 0u64
+    result.unwrap(doc.each(
+        sv,
+        "/items/*",
+        scoped fn(_node: doc.DocView) {
+            arr_hits += 1
+        },
+    ))
+    let mut literal_mid_star = 0u64
+    result.unwrap(doc.each(
+        sv,
+        "/a*b",
+        scoped fn(node: doc.DocView) {
+            if doc.as_i64(node) == Some(9) {
+                literal_mid_star += 1
+            }
+        },
+    ))
     match got {
-        Ok(true) => Ok(()),
+        Ok(true) if star_hits == 1 && star_sum == 42 && arr_hits == 2 && literal_mid_star == 1 => {
+            Ok(())
+        },
         Ok(..) | Error(..) => Error(())
     }
 }
@@ -184,7 +232,19 @@ fn d7_numeric_key_order() -> Result[(), ()] {
         && doc.num_f64(0.0) == rows[8]
         && doc.num_f64(1.0) == rows[11]
         && doc.num_f64(9007199254740992.0) == rows[13]
-        && doc.num_f64(-9007199254740992.0) == rows[4] {
+        && doc.num_f64(-9007199254740992.0) == rows[4]
+        && doc.num_f64(9007199254740991.0) == rows[12]
+        && doc.num_f64(-9007199254740991.0) == rows[5]
+        && doc.num_f64(9007199254740994.0) == doc.num_u64(9007199254740994)
+        && doc.num_f64(-9007199254740994.0) == doc.num_i64(-9007199254740994)
+        && doc.num_f64(18446744073709549568.0) == doc.num_u64(18446744073709549568)
+        && doc.num_f64(-9223372036854775808.0) == rows[2]
+        && doc.num_f64(float.from_bits64(0xfff8000000000001)) == rows[22]
+        && doc.num_f64(float.from_bits64(0x7ff0000000000001)) == rows[22]
+        && doc.num_f64(float.from_bits64(0xffefffffffffffff)) > rows[0]
+        && doc.num_f64(float.from_bits64(0xffefffffffffffff)) < rows[1]
+        && doc.num_f64(-18446744073709549568.0) > rows[1]
+        && doc.num_f64(-18446744073709549568.0) < rows[2] {
         Ok(())
     } else {
         Error(())
@@ -848,7 +908,9 @@ fn default_terms(_key: u64, document: doc.Doc) -> Result[List[doc.Term], Capacit
 }
 
 @test
-fn d9_store_put_100000_paths(clock: Clock, random: Random) -> Result[(), store.Error] {
+fn d9_store_put_100000_paths() -> Result[(), store.Error] {
+    let (clock, _hand) = provide.clock(0, 0)
+    let random = provide.random(5)
     let mut db = result
         .unwrap(store.memory(
         clock,

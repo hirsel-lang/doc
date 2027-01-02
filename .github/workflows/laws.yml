@@ -18,9 +18,9 @@ jobs:
     with:
       seed: bootstrap-de549aea
       seed-sha256: f5fd260944fcc4983cb5f7dc2e37b1dd50940adbcf2d210cf785aa9cec512a1c
-      tests: . --grant Clock --grant Random
+      tests: .
       checks: hirsel fmt --check hirsel.hdata
-      floors: '{". --grant Clock --grant Random": 51}'
+      floors: '{".": 51}'
       required: |-
         hirsel.ai/doc@1/projector_laws/projector_shreds_order_lines
         hirsel.ai/doc@1/store_laws/d10_historical_hybrid
